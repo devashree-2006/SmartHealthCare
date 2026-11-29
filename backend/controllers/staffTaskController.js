@@ -1,27 +1,57 @@
-
+const mongoose = require("mongoose");
 const StaffTask = require("../models/StaffTask");
+const Staff = require("../models/Staff");
 
-// Get all staff tasks
+// Get staff tasks (isolated to logged-in staff member; admin sees all or filtered by staffId)
 const getStaffTasks = async (req, res) => {
   try {
-    const tasks = await StaffTask.find().sort({ createdAt: -1 });
+    const { role, id } = req.session.user;
+    const filter = {};
+
+    if (role === "staff") {
+      filter.assignedTo = id;
+    } else if (req.query.staffId && mongoose.isValidObjectId(req.query.staffId)) {
+      filter.assignedTo = req.query.staffId;
+    }
+
+    const tasks = await StaffTask.find(filter)
+      .populate("assignedTo", "staffId name role department shift")
+      .sort({ createdAt: -1 });
     res.status(200).json(tasks);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Add a new staff task
+// Add a new staff task (allowlisted fields)
 const addStaffTask = async (req, res) => {
   try {
-    const { title, department, priority, status, due } = req.body;
+    const { role, id } = req.session.user;
+    const { title, department, priority, status, due, assignedTo } = req.body || {};
+
+    if (!title?.trim() || !department?.trim()) {
+      return res.status(400).json({ message: "Task title and department are required." });
+    }
+
+    let targetStaffId = role === "staff" ? id : assignedTo || null;
+    if (targetStaffId) {
+      if (!mongoose.isValidObjectId(targetStaffId)) {
+        return res.status(400).json({ message: "Invalid assignedTo staff ID." });
+      }
+      const staffExists = await Staff.exists({ _id: targetStaffId });
+      if (!staffExists) {
+        return res.status(404).json({ message: "Assigned staff member not found." });
+      }
+    }
 
     const task = await StaffTask.create({
-      title,
-      department,
+      assignedTo: targetStaffId,
+      title: title.trim(),
+      department: department.trim(),
       priority,
       status,
-      due,
+      due: due?.trim() || "",
+      createdBy: role === "admin" ? "Administrator" : "Hospital Staff",
     });
 
     res.status(201).json(task);
@@ -30,14 +60,41 @@ const addStaffTask = async (req, res) => {
   }
 };
 
-// Update a staff task
+// Update a staff task (strict allowlist + ownership check for staff)
 const updateStaffTask = async (req, res) => {
   try {
-    const task = await StaffTask.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    );
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid task ID." });
+    }
+
+    const { role, id } = req.session.user;
+    const body = req.body || {};
+    const updates = {};
+
+    const allowed =
+      role === "staff"
+        ? ["status"]
+        : ["title", "department", "priority", "status", "due", "assignedTo"];
+
+    for (const field of allowed) {
+      if (body[field] !== undefined) {
+        updates[field] = typeof body[field] === "string" ? body[field].trim() : body[field];
+      }
+    }
+
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ message: "No valid task updates provided." });
+    }
+
+    const filter =
+      role === "staff"
+        ? { _id: req.params.id, assignedTo: id }
+        : { _id: req.params.id };
+
+    const task = await StaffTask.findOneAndUpdate(filter, updates, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!task) {
       return res.status(404).json({ message: "Staff task not found" });
@@ -49,10 +106,20 @@ const updateStaffTask = async (req, res) => {
   }
 };
 
-// Delete a staff task
+// Delete a staff task (ownership check for staff)
 const deleteStaffTask = async (req, res) => {
   try {
-    const task = await StaffTask.findByIdAndDelete(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid task ID." });
+    }
+
+    const { role, id } = req.session.user;
+    const filter =
+      role === "staff"
+        ? { _id: req.params.id, assignedTo: id }
+        : { _id: req.params.id };
+
+    const task = await StaffTask.findOneAndDelete(filter);
 
     if (!task) {
       return res.status(404).json({ message: "Staff task not found" });

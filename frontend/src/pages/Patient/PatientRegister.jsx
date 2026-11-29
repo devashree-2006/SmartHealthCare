@@ -1,5 +1,6 @@
-
 import { useState } from "react";
+import AuthLayout from "../../components/AuthLayout";
+import AlertBox from "../../components/AlertBox";
 import { apiRequest } from "../../services/api";
 
 function PatientRegister({ onRegister, onGoToLogin, onGoToPortal }) {
@@ -17,12 +18,12 @@ function PatientRegister({ onRegister, onGoToLogin, onGoToPortal }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (event) => {
+    setForm({ ...form, [event.target.name]: event.target.value });
   };
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
+  const handleRegister = async (event) => {
+    event.preventDefault();
     setError("");
     setLoading(true);
 
@@ -44,95 +45,142 @@ function PatientRegister({ onRegister, onGoToLogin, onGoToPortal }) {
   };
 
   return (
-    <div className="login-container">
-      <h1>CareSync</h1>
-      <h2>Create Patient Account</h2>
-      <p>Register to access your healthcare dashboard.</p>
+    <AuthLayout
+      portalBadge="Patient Portal"
+      title="Create Patient Account"
+      subtitle="Register once to access CareSync appointments, records, and support."
+      onBack={onGoToPortal}
+      footer={
+        <span>
+          Already have an account?{" "}
+          <button type="button" onClick={onGoToLogin}>
+            Sign in
+          </button>
+        </span>
+      }
+    >
+      <form className="cs-form" onSubmit={handleRegister}>
+        <div className="cs-form-grid">
+          <div className="cs-field cs-field--full">
+            <label htmlFor="reg-fullname">Full Name *</label>
+            <input
+              id="reg-fullname"
+              className="cs-input"
+              name="fullName"
+              placeholder="Full Name"
+              value={form.fullName}
+              onChange={handleChange}
+              required
+            />
+          </div>
 
-      <form onSubmit={handleRegister}>
-        <input
-          name="fullName"
-          placeholder="Full Name"
-          value={form.fullName}
-          onChange={handleChange}
-          required
-        />
+          <div className="cs-field cs-field--full">
+            <label htmlFor="reg-email">Email Address *</label>
+            <input
+              id="reg-email"
+              className="cs-input"
+              name="email"
+              type="email"
+              placeholder="Email Address"
+              value={form.email}
+              onChange={handleChange}
+              required
+            />
+          </div>
 
-        <input
-          name="email"
-          type="email"
-          placeholder="Email Address"
-          value={form.email}
-          onChange={handleChange}
-          required
-        />
+          <div className="cs-field cs-field--full">
+            <label htmlFor="reg-password">Password *</label>
+            <input
+              id="reg-password"
+              className="cs-input"
+              name="password"
+              type="password"
+              placeholder="Password (minimum 6 characters)"
+              value={form.password}
+              onChange={handleChange}
+              minLength={6}
+              required
+            />
+          </div>
 
-        <input
-          name="password"
-          type="password"
-          placeholder="Password (minimum 6 characters)"
-          value={form.password}
-          onChange={handleChange}
-          minLength={6}
-          required
-        />
+          <div className="cs-field">
+            <label htmlFor="reg-phone">Phone Number</label>
+            <input
+              id="reg-phone"
+              className="cs-input"
+              name="phone"
+              placeholder="Phone Number"
+              value={form.phone}
+              onChange={handleChange}
+            />
+          </div>
 
-        <input
-          name="phone"
-          placeholder="Phone Number"
-          value={form.phone}
-          onChange={handleChange}
-        />
+          <div className="cs-field">
+            <label htmlFor="reg-age">Age</label>
+            <input
+              id="reg-age"
+              className="cs-input"
+              name="age"
+              type="number"
+              min="0"
+              placeholder="Age"
+              value={form.age}
+              onChange={handleChange}
+            />
+          </div>
 
-        <input
-          name="age"
-          type="number"
-          min="0"
-          placeholder="Age"
-          value={form.age}
-          onChange={handleChange}
-        />
+          <div className="cs-field">
+            <label htmlFor="reg-gender">Gender</label>
+            <select
+              id="reg-gender"
+              className="cs-select"
+              name="gender"
+              value={form.gender}
+              onChange={handleChange}
+            >
+              <option value="">Select Gender</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
 
-        <select
-          name="gender"
-          value={form.gender}
-          onChange={handleChange}
+          <div className="cs-field">
+            <label htmlFor="reg-blood">Blood Group</label>
+            <input
+              id="reg-blood"
+              className="cs-input"
+              name="bloodGroup"
+              placeholder="e.g. O+"
+              value={form.bloodGroup}
+              onChange={handleChange}
+            />
+          </div>
+
+          <div className="cs-field cs-field--full">
+            <label htmlFor="reg-address">Address</label>
+            <input
+              id="reg-address"
+              className="cs-input"
+              name="address"
+              placeholder="Address"
+              value={form.address}
+              onChange={handleChange}
+            />
+          </div>
+        </div>
+
+        {error && <AlertBox tone="danger" message={error} />}
+
+        <button
+          type="submit"
+          className="cs-btn cs-btn--primary cs-btn--full"
+          disabled={loading}
         >
-          <option value="">Select Gender</option>
-          <option value="Male">Male</option>
-          <option value="Female">Female</option>
-          <option value="Other">Other</option>
-        </select>
-
-        <input
-          name="address"
-          placeholder="Address"
-          value={form.address}
-          onChange={handleChange}
-        />
-
-        <input
-          name="bloodGroup"
-          placeholder="Blood Group"
-          value={form.bloodGroup}
-          onChange={handleChange}
-        />
-
-        {error && <p style={{ color: "red" }}>{error}</p>}
-
-        <button type="submit" disabled={loading}>
-          {loading ? "Creating Account..." : "Register"}
+          {loading ? "Creating Account..." : "Create Patient Account"}
         </button>
       </form>
-
-      <p>
-        Already have an account?{" "}
-        <button type="button" onClick={onGoToLogin}>
-          Login
-        </button>
-      </p>
-      {onGoToPortal && <button type="button" onClick={onGoToPortal}>Choose another portal</button>}
-    </div>
+    </AuthLayout>
   );
 }
 

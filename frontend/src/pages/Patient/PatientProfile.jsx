@@ -1,217 +1,408 @@
+import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import AlertBox from "../../components/AlertBox";
+import { RefreshIcon, ShieldIcon, UserIcon } from "../../components/Icons";
+import {
+  getPatientProfile,
+  updatePatientProfile,
+} from "../../services/careSyncApi";
 
-import React, { useState } from "react";
-
-const initialProfile = {
-  fullName: "Aarav Sharma",
-  patientId: "PAT-1001",
-  dateOfBirth: "2002-06-15",
-  gender: "Male",
-  bloodGroup: "O+",
-  phone: "9876543210",
-  email: "aarav@example.com",
-  address: "Belagavi, Karnataka, India",
-  emergencyName: "Priya Sharma",
-  emergencyPhone: "9876501234",
-  relationship: "Family member",
+const emptyProfile = {
+  patientCode: "",
+  fullName: "",
+  email: "",
+  phone: "",
+  age: "",
+  dateOfBirth: "",
+  gender: "",
+  bloodGroup: "",
+  address: "",
+  medicalHistory: "",
+  emergencyContact: {
+    name: "",
+    phone: "",
+    relationship: "",
+  },
 };
 
-function PatientProfile() {
-  const [profile, setProfile] = useState(initialProfile);
-  const [formData, setFormData] = useState(initialProfile);
-  const [isEditing, setIsEditing] = useState(false);
-  const [message, setMessage] = useState("");
+export default function PatientProfile({ onProfileUpdated }) {
+  const [form, setForm] = useState(emptyProfile);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormData((previous) => ({ ...previous, [name]: value }));
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await getPatientProfile();
+      setForm({
+        patientCode: data.patientCode || "",
+        fullName: data.fullName || "",
+        email: data.email || "",
+        phone: data.phone || "",
+        age: data.age !== undefined && data.age !== null ? String(data.age) : "",
+        dateOfBirth: data.dateOfBirth || "",
+        gender: data.gender || "",
+        bloodGroup: data.bloodGroup || "",
+        address: data.address || "",
+        medicalHistory: data.medicalHistory || "",
+        emergencyContact: {
+          name: data.emergencyContact?.name || "",
+          phone: data.emergencyContact?.phone || "",
+          relationship: data.emergencyContact?.relationship || "",
+        },
+      });
+    } catch (err) {
+      setError(err.message || "Unable to load patient profile.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPatientProfile()
+      .then((data) => {
+        if (cancelled) return;
+        setForm({
+          patientCode: data.patientCode || "",
+          fullName: data.fullName || "",
+          email: data.email || "",
+          phone: data.phone || "",
+          age:
+            data.age !== undefined && data.age !== null ? String(data.age) : "",
+          dateOfBirth: data.dateOfBirth || "",
+          gender: data.gender || "",
+          bloodGroup: data.bloodGroup || "",
+          address: data.address || "",
+          medicalHistory: data.medicalHistory || "",
+          emergencyContact: {
+            name: data.emergencyContact?.name || "",
+            phone: data.emergencyContact?.phone || "",
+            relationship: data.emergencyContact?.relationship || "",
+          },
+        });
+        setError("");
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || "Unable to load patient profile.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const updateField = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSave = (event) => {
-    event.preventDefault();
+  const updateEmergencyField = (field, value) => {
+    setForm((prev) => ({
+      ...prev,
+      emergencyContact: {
+        ...prev.emergencyContact,
+        [field]: value,
+      },
+    }));
+  };
 
-    if (!formData.fullName.trim() || !formData.phone.trim()) {
-      setMessage("Please enter your name and phone number.");
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError("");
+    setStatusMessage("");
+
+    if (!form.fullName.trim()) {
+      setError("Full name is required.");
       return;
     }
 
-    setProfile({ ...formData });
-    setIsEditing(false);
-    setMessage("Profile updated successfully!");
-  };
+    setSaving(true);
+    try {
+      const payload = {
+        fullName: form.fullName.trim(),
+        phone: form.phone.trim(),
+        dateOfBirth: form.dateOfBirth.trim(),
+        gender: form.gender,
+        bloodGroup: form.bloodGroup.trim(),
+        address: form.address.trim(),
+        medicalHistory: form.medicalHistory.trim(),
+        emergencyContact: {
+          name: form.emergencyContact.name.trim(),
+          phone: form.emergencyContact.phone.trim(),
+          relationship: form.emergencyContact.relationship.trim(),
+        },
+      };
+      if (form.age !== "") {
+        payload.age = Number(form.age);
+      }
 
-  const handleCancel = () => {
-    setFormData({ ...profile });
-    setIsEditing(false);
-    setMessage("");
+      const result = await updatePatientProfile(payload);
+      setStatusMessage(result.message || "Profile saved successfully.");
+      if (result.patient) {
+        onProfileUpdated?.(result.patient);
+      }
+    } catch (err) {
+      setError(err.message || "Unable to update patient profile.");
+    } finally {
+      setSaving(false);
+    }
   };
-
-  const fields = [
-    { name: "fullName", label: "Full name", type: "text" },
-    { name: "dateOfBirth", label: "Date of birth", type: "date" },
-    { name: "gender", label: "Gender", type: "select",
-      options: ["Male", "Female", "Other", "Prefer not to say"] },
-    { name: "bloodGroup", label: "Blood group", type: "select",
-      options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
-    { name: "phone", label: "Phone number", type: "tel" },
-    { name: "email", label: "Email address", type: "email" },
-    { name: "address", label: "Home address", type: "text" },
-    { name: "emergencyName", label: "Emergency contact name", type: "text" },
-    { name: "emergencyPhone", label: "Emergency contact phone", type: "tel" },
-    { name: "relationship", label: "Relationship", type: "text" },
-  ];
 
   return (
-    <div className="patient-dashboard profile-page">
-      <div className="dashboard-header">
-        <div>
-          <p className="eyebrow">PATIENT ACCOUNT</p>
-          <h1>My Profile</h1>
-          <p className="subtitle">
-            View and manage your personal information.
-          </p>
-        </div>
-        <div className="patient-avatar">👤</div>
-      </div>
-
-      <section className="profile-summary-card">
-        <div className="profile-large-avatar">
-          {profile.fullName.trim().charAt(0).toUpperCase() || "P"}
-        </div>
-        <div className="profile-summary-info">
-          <h2>{profile.fullName}</h2>
-          <p>Patient ID: {profile.patientId}</p>
-          <span className="profile-status">Patient account</span>
-        </div>
-        {!isEditing && (
+    <div className="cs-stack">
+      <PageHeader
+        eyebrow="PATIENT PORTAL · ACCOUNT"
+        title="My Profile"
+        subtitle="Review and update your personal details, medical background, and emergency contact."
+        actions={
           <button
-            className="profile-edit-button"
-            onClick={() => {
-              setFormData({ ...profile });
-              setIsEditing(true);
-              setMessage("");
-            }}
+            type="button"
+            className="cs-btn cs-btn--secondary"
+            onClick={loadProfile}
+            disabled={loading}
           >
-            ✎ Edit Profile
+            <RefreshIcon size={16} />
+            <span>{loading ? "Loading..." : "Reload Profile"}</span>
           </button>
-        )}
-      </section>
+        }
+      />
 
-      {message && (
-        <p className="profile-message" role="status">{message}</p>
+      {error && (
+        <AlertBox
+          tone="danger"
+          message={error}
+          onDismiss={() => setError("")}
+          actionLabel={loading ? undefined : "Retry"}
+          onAction={loading ? undefined : loadProfile}
+        />
       )}
 
-      <form className="profile-form" onSubmit={handleSave}>
-        <section className="profile-section">
-          <div className="profile-section-heading">
-            <span>👤</span>
-            <div>
-              <h2>Personal Information</h2>
-              <p>Your basic identity details</p>
-            </div>
-          </div>
+      {statusMessage && (
+        <AlertBox
+          tone="success"
+          message={statusMessage}
+          onDismiss={() => setStatusMessage("")}
+        />
+      )}
 
-          <div className="profile-fields-grid">
-            {fields.slice(0, 4).map((field) => (
-              <label className="profile-field" key={field.name}>
-                {field.label}
-                {field.type === "select" ? (
+      {loading ? (
+        <section className="cs-panel">
+          <p className="cs-muted">Loading your patient profile from CareSync...</p>
+        </section>
+      ) : (
+        <div className="cs-grid-split">
+          <section className="cs-panel">
+            <div className="cs-panel__header">
+              <div>
+                <h2>Personal & Contact Details</h2>
+                <p>Changes save directly to your MongoDB patient record.</p>
+              </div>
+              <UserIcon size={18} />
+            </div>
+
+            <form className="cs-form" onSubmit={handleSubmit}>
+              <div className="cs-form-grid">
+                <div className="cs-field">
+                  <label htmlFor="prof-fullname">Full Name *</label>
+                  <input
+                    id="prof-fullname"
+                    className="cs-input"
+                    value={form.fullName}
+                    onChange={(e) => updateField("fullName", e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-email">Email Address</label>
+                  <input
+                    id="prof-email"
+                    className="cs-input"
+                    value={form.email}
+                    disabled
+                    readOnly
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-phone">Phone Number</label>
+                  <input
+                    id="prof-phone"
+                    className="cs-input"
+                    value={form.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    placeholder="+91 98765 43210"
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-age">Age</label>
+                  <input
+                    id="prof-age"
+                    type="number"
+                    min="0"
+                    max="130"
+                    className="cs-input"
+                    value={form.age}
+                    onChange={(e) => updateField("age", e.target.value)}
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-dob">Date of Birth</label>
+                  <input
+                    id="prof-dob"
+                    type="date"
+                    className="cs-input"
+                    value={form.dateOfBirth}
+                    onChange={(e) => updateField("dateOfBirth", e.target.value)}
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-gender">Gender</label>
                   <select
-                    name={field.name}
-                    value={formData[field.name]}
-                    onChange={handleChange}
-                    disabled={!isEditing}
+                    id="prof-gender"
+                    className="cs-select"
+                    value={form.gender}
+                    onChange={(e) => updateField("gender", e.target.value)}
                   >
-                    {field.options.map((option) => (
-                      <option key={option} value={option}>{option}</option>
+                    <option value="">Select gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-blood">Blood Group</label>
+                  <select
+                    id="prof-blood"
+                    className="cs-select"
+                    value={form.bloodGroup}
+                    onChange={(e) => updateField("bloodGroup", e.target.value)}
+                  >
+                    <option value="">Select blood group</option>
+                    {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((bg) => (
+                      <option key={bg} value={bg}>
+                        {bg}
+                      </option>
                     ))}
                   </select>
-                ) : (
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="prof-address">Address</label>
                   <input
-                    name={field.name}
-                    type={field.type}
-                    value={formData[field.name]}
-                    onChange={handleChange}
-                    disabled={!isEditing}
+                    id="prof-address"
+                    className="cs-input"
+                    value={form.address}
+                    onChange={(e) => updateField("address", e.target.value)}
+                    placeholder="Residential address"
                   />
-                )}
-              </label>
-            ))}
-          </div>
-        </section>
+                </div>
 
-        <section className="profile-section">
-          <div className="profile-section-heading">
-            <span>✉️</span>
-            <div>
-              <h2>Contact Information</h2>
-              <p>How to reach you</p>
+                <div className="cs-field cs-field--full">
+                  <label htmlFor="prof-history">Known Allergies / Medical History</label>
+                  <textarea
+                    id="prof-history"
+                    rows={3}
+                    className="cs-textarea"
+                    value={form.medicalHistory}
+                    onChange={(e) => updateField("medicalHistory", e.target.value)}
+                    placeholder="Allergies, chronic conditions, or regular medications..."
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="ec-name">Emergency Contact Name</label>
+                  <input
+                    id="ec-name"
+                    className="cs-input"
+                    value={form.emergencyContact.name}
+                    onChange={(e) => updateEmergencyField("name", e.target.value)}
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="ec-phone">Emergency Contact Phone</label>
+                  <input
+                    id="ec-phone"
+                    className="cs-input"
+                    value={form.emergencyContact.phone}
+                    onChange={(e) => updateEmergencyField("phone", e.target.value)}
+                  />
+                </div>
+
+                <div className="cs-field">
+                  <label htmlFor="ec-rel">Relationship</label>
+                  <input
+                    id="ec-rel"
+                    className="cs-input"
+                    value={form.emergencyContact.relationship}
+                    onChange={(e) => updateEmergencyField("relationship", e.target.value)}
+                    placeholder="e.g. Spouse, Parent, Sibling"
+                  />
+                </div>
+              </div>
+
+              <div className="cs-form-actions">
+                <button
+                  type="submit"
+                  className="cs-btn cs-btn--primary"
+                  disabled={saving}
+                >
+                  {saving ? "Saving Changes..." : "Save Profile Changes"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <aside className="cs-panel">
+            <div className="cs-panel__header">
+              <div>
+                <h2>Patient Summary</h2>
+                <p>Account verification details</p>
+              </div>
+              <ShieldIcon size={18} />
             </div>
-          </div>
 
-          <div className="profile-fields-grid">
-            {fields.slice(4, 7).map((field) => (
-              <label className="profile-field" key={field.name}>
-                {field.label}
-                <input
-                  name={field.name}
-                  type={field.type}
-                  value={formData[field.name]}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                  required={field.name === "phone"}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section className="profile-section">
-          <div className="profile-section-heading">
-            <span>🚨</span>
-            <div>
-              <h2>Emergency Contact</h2>
-              <p>Person to contact if you need assistance</p>
+            <div className="cs-detail-list">
+              <div>
+                <span>Patient Code</span>
+                <strong>{form.patientCode || "Assigned"}</strong>
+              </div>
+              <div>
+                <span>Full Name</span>
+                <strong>{form.fullName || "—"}</strong>
+              </div>
+              <div>
+                <span>Email</span>
+                <strong>{form.email || "—"}</strong>
+              </div>
+              <div>
+                <span>Blood Group</span>
+                <strong>{form.bloodGroup || "Not specified"}</strong>
+              </div>
+              <div>
+                <span>Emergency Contact</span>
+                <strong>
+                  {form.emergencyContact.name
+                    ? `${form.emergencyContact.name} (${form.emergencyContact.phone || "No phone"})`
+                    : "Not specified"}
+                </strong>
+              </div>
             </div>
-          </div>
-
-          <div className="profile-fields-grid">
-            {fields.slice(7).map((field) => (
-              <label className="profile-field" key={field.name}>
-                {field.label}
-                <input
-                  name={field.name}
-                  type={field.type}
-                  value={formData[field.name]}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-
-        {isEditing && (
-          <div className="profile-form-actions">
-            <button
-              className="profile-cancel-button"
-              type="button"
-              onClick={handleCancel}
-            >
-              Cancel
-            </button>
-            <button className="profile-save-button" type="submit">
-              Save Changes
-            </button>
-          </div>
-        )}
-      </form>
-
-      <p className="demo-note">
-        Demo profile · Sample information only · Changes are not stored
-        permanently.
-      </p>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
-
-export default PatientProfile;

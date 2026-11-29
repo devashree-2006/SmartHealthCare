@@ -5,15 +5,23 @@ const {
   createAppointment,
   listPatientAppointments,
   listDoctorAppointments,
-  updateDoctorStatus,
+  listAllAppointments,
+  updateAppointmentStatus,
   updatePatientAppointment,
 } = require("../controllers/appointmentController");
 
 const router = express.Router();
+
 router.get("/doctors", listDoctors);
+router.get("/", requireRole("staff", "admin"), listAllAppointments);
 router.get("/mine", requireRole("patient"), listPatientAppointments);
-router.post("/", requireRole("patient"), createAppointment);
+router.post("/", requireRole("patient", "staff", "admin"), createAppointment);
 router.patch("/:id", requireRole("patient"), updatePatientAppointment);
 router.get("/doctor", requireRole("doctor"), listDoctorAppointments);
-router.patch("/:id/status", requireRole("doctor"), updateDoctorStatus);
+router.patch(
+  "/:id/status",
+  requireRole("doctor", "staff", "admin"),
+  updateAppointmentStatus
+);
+
 module.exports = router;

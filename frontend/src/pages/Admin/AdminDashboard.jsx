@@ -1,21 +1,43 @@
-
 import { useEffect, useState, useCallback } from "react";
-import adminCss from "./admin.css?inline";
-
-import Sidebar from "../../components/Sidebar";
-import Navbar from "../../components/Navbar";
+import AppShell from "../../components/AppShell";
+import PageHeader from "../../components/PageHeader";
 import StatCard from "../../components/StatCard";
+import AlertBox from "../../components/AlertBox";
+import {
+  ActivityIcon,
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  BarChartIcon,
+  BedIcon,
+  BuildingIcon,
+  CheckCircleIcon,
+  ClipboardIcon,
+  DashboardIcon,
+  HeartPulseIcon,
+  RefreshIcon,
+  ShieldIcon,
+  StethoscopeIcon,
+  TransferIcon,
+  UsersIcon,
+} from "../../components/Icons";
 
 import BedManagement from "./BedManagement";
 import StaffManagement from "./StaffManagement";
+import DoctorManagement from "./DoctorManagement";
+import AdminAccountsView from "./AdminAccountsView";
 import ResourceAnalytics from "./ResourceAnalytics";
 import BottleneckAlerts from "./BottleneckAlerts";
 import ActivityLog from "./ActivityLog";
+import DepartmentsWardsView from "./DepartmentsWardsView";
+import ClinicalOperationsView from "../Shared/ClinicalOperationsView";
+import ExternalHospitalsPanel from "../../components/referrals/ExternalHospitalsPanel";
+import BedAvailabilityReferralsView from "../../components/referrals/BedAvailabilityReferralsView";
 
 import {
   getAdminDashboardStats,
   getBottleneckAlerts,
 } from "../../services/adminApi";
+import { useNotifications } from "../../services/useNotifications";
 
 const initialStats = {
   beds: {
@@ -28,28 +50,43 @@ const initialStats = {
     onDuty: 0,
     offDuty: 0,
   },
+  patients: 0,
+  doctors: 0,
+  appointments: 0,
+  admissions: { active: 0 },
+  departments: 0,
+  hospitals: 0,
+  referrals: { total: 0, pending: 0 },
 };
 
-function AdminDashboard({ onLogout }) {
-  const [currentDate, setCurrentDate] = useState("");
+const adminMenuItems = [
+  { id: "Dashboard", label: "Dashboard", icon: DashboardIcon },
+  { id: "Bed Management", label: "Bed Management", icon: BedIcon },
+  { id: "Departments & Wards", label: "Departments & Wards", icon: BuildingIcon },
+  { id: "Clinical Operations", label: "Patients, Admissions & Alerts", icon: HeartPulseIcon },
+  { id: "External Hospitals", label: "External Hospitals", icon: BuildingIcon },
+  {
+    id: "Bed Availability & Referrals",
+    label: "Bed Availability & Referrals",
+    icon: TransferIcon,
+  },
+  { id: "Staff Management", label: "Staff Management", icon: UsersIcon },
+  { id: "Doctor Management", label: "Doctor Management", icon: StethoscopeIcon },
+  { id: "Admin Accounts", label: "Admin Accounts", icon: ShieldIcon },
+  { id: "Resource Analytics", label: "Resource Analytics", icon: BarChartIcon },
+  { id: "Bottleneck Alerts", label: "Bottleneck Alerts", icon: AlertTriangleIcon },
+  { id: "Activity Log", label: "Activity Log", icon: ClipboardIcon },
+];
+
+function AdminDashboard({ user, onLogout, onUserUpdate }) {
   const [activeSection, setActiveSection] = useState("Dashboard");
-
-  useEffect(() => {
-    const style = document.createElement("style");
-    style.dataset.adminStyles = "true";
-    style.textContent = adminCss;
-    document.head.appendChild(style);
-    return () => style.remove();
-  }, []);
-
   const [dashboardStats, setDashboardStats] = useState(initialStats);
   const [alerts, setAlerts] = useState([]);
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState("");
+  const { notifications, markRead } = useNotifications(true);
 
-  // Fetch dashboard information
   const fetchDashboardData = useCallback(async () => {
     try {
       setError("");
@@ -71,10 +108,21 @@ function AdminDashboard({ onLogout }) {
           onDuty: Number(statsData?.staff?.onDuty) || 0,
           offDuty: Number(statsData?.staff?.offDuty) || 0,
         },
+        patients: Number(statsData?.patients) || 0,
+        doctors: Number(statsData?.doctors) || 0,
+        appointments: Number(statsData?.appointments) || 0,
+        admissions: {
+          active: Number(statsData?.admissions?.active) || 0,
+        },
+        departments: Number(statsData?.departments) || 0,
+        hospitals: Number(statsData?.hospitals) || 0,
+        referrals: {
+          total: Number(statsData?.referrals?.total) || 0,
+          pending: Number(statsData?.referrals?.pending) || 0,
+        },
       });
 
       setAlerts(Array.isArray(alertsData) ? alertsData : []);
-
       setLastUpdated(new Date().toLocaleTimeString("en-IN"));
     } catch (err) {
       console.error("Unable to load dashboard:", err);
@@ -84,31 +132,69 @@ function AdminDashboard({ onLogout }) {
     }
   }, []);
 
-  // Load dashboard when opened
   useEffect(() => {
-    fetchDashboardData();
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const [statsData, alertsData] = await Promise.all([
+          getAdminDashboardStats(),
+          getBottleneckAlerts(),
+        ]);
 
-    setCurrentDate(
-      new Date().toLocaleDateString("en-IN", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      })
-    );
-  }, [fetchDashboardData]);
+        if (cancelled) return;
 
-  // Bed statistics
+        setDashboardStats({
+          beds: {
+            total: Number(statsData?.beds?.total) || 0,
+            available: Number(statsData?.beds?.available) || 0,
+            occupied: Number(statsData?.beds?.occupied) || 0,
+          },
+          staff: {
+            total: Number(statsData?.staff?.total) || 0,
+            onDuty: Number(statsData?.staff?.onDuty) || 0,
+            offDuty: Number(statsData?.staff?.offDuty) || 0,
+          },
+          patients: Number(statsData?.patients) || 0,
+          doctors: Number(statsData?.doctors) || 0,
+          appointments: Number(statsData?.appointments) || 0,
+          admissions: {
+            active: Number(statsData?.admissions?.active) || 0,
+          },
+          departments: Number(statsData?.departments) || 0,
+          hospitals: Number(statsData?.hospitals) || 0,
+          referrals: {
+            total: Number(statsData?.referrals?.total) || 0,
+            pending: Number(statsData?.referrals?.pending) || 0,
+          },
+        });
+
+        setAlerts(Array.isArray(alertsData) ? alertsData : []);
+        setLastUpdated(new Date().toLocaleTimeString("en-IN"));
+      } catch (err) {
+        console.error("Unable to load dashboard:", err);
+        if (!cancelled) {
+          setError("Unable to load dashboard data. Please try again.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const totalBeds = dashboardStats.beds.total;
   const availableBeds = dashboardStats.beds.available;
   const occupiedBeds = dashboardStats.beds.occupied;
 
-  // Staff statistics
   const totalStaff = dashboardStats.staff.total;
   const onDutyStaff = dashboardStats.staff.onDuty;
   const offDutyStaff = dashboardStats.staff.offDuty;
 
-  // Calculate percentages
   const occupancyRate =
     totalBeds > 0
       ? Math.min(100, Math.round((occupiedBeds / totalBeds) * 100))
@@ -129,35 +215,6 @@ function AdminDashboard({ onLogout }) {
       ? Math.min(100, Math.round((offDutyStaff / totalStaff) * 100))
       : 0;
 
-  // Dashboard statistics cards
-  const stats = [
-    {
-      title: "Total Beds",
-      value: totalBeds.toString(),
-      icon: "▦",
-      color: "blue",
-    },
-    {
-      title: "Available Beds",
-      value: availableBeds.toString(),
-      icon: "✓",
-      color: "green",
-    },
-    {
-      title: "Occupied Beds",
-      value: occupiedBeds.toString(),
-      icon: "▤",
-      color: "purple",
-    },
-    {
-      title: "Staff Members",
-      value: totalStaff.toString(),
-      icon: "♙",
-      color: "orange",
-    },
-  ];
-
-  // Alert calculations
   const criticalAlerts = alerts.filter(
     (alert) => alert.severity === "Critical"
   ).length;
@@ -166,370 +223,514 @@ function AdminDashboard({ onLogout }) {
     (alert) => alert.status === "Active"
   ).length;
 
-  // Module navigation
   const renderActiveSection = () => {
     switch (activeSection) {
-      case "Dashboard":
-        return null;
-
       case "Bed Management":
         return <BedManagement />;
-
+      case "Departments & Wards":
+        return <DepartmentsWardsView />;
+      case "Clinical Operations":
+        return <ClinicalOperationsView role="admin" />;
+      case "External Hospitals":
+        return (
+          <>
+            <PageHeader
+              eyebrow="ADMINISTRATION · PARTNER NETWORK"
+              title="External Hospitals"
+              subtitle="Register partner hospitals, manage network status, and update reported bed capacity."
+            />
+            <ExternalHospitalsPanel role="admin" />
+          </>
+        );
+      case "Bed Availability & Referrals":
+        return <BedAvailabilityReferralsView role="admin" initialTab="referrals" />;
       case "Staff Management":
         return <StaffManagement />;
-
+      case "Doctor Management":
+        return <DoctorManagement />;
+      case "Admin Accounts":
+        return (
+          <AdminAccountsView
+            currentUser={user}
+            onCurrentAdminUpdated={onUserUpdate}
+          />
+        );
       case "Resource Analytics":
         return <ResourceAnalytics />;
-
       case "Bottleneck Alerts":
         return <BottleneckAlerts />;
-
       case "Activity Log":
         return <ActivityLog />;
-
       default:
         return null;
     }
   };
 
   return (
-    <div className="admin-layout">
-      <Sidebar
-        activeSection={activeSection}
-        setActiveSection={setActiveSection}
-      />
-
-      <main className="admin-main">
-        <Navbar onLogout={onLogout} />
-
-        {activeSection === "Dashboard" ? (
-          <section className="dashboard-content">
-
-            {/* Dashboard Header */}
-            <div className="page-heading dashboard-header">
-              <div>
-                <span className="dashboard-eyebrow">
-                  CARESYNC HOSPITAL MANAGEMENT
-                </span>
-
-                <h1>Admin Dashboard</h1>
-
-                <p className="dashboard-welcome">
-                  Welcome back! Here's your hospital overview.
-                </p>
-
-                <p className="dashboard-date">
-                  {currentDate}
-                </p>
-              </div>
-
-              <div className="dashboard-heading-actions">
+    <AppShell
+      portalName="Admin Portal"
+      portalKey="admin"
+      menuLabel="ADMIN MENU"
+      navItems={adminMenuItems.map((item) =>
+        item.id === "Bottleneck Alerts" && activeAlerts > 0
+          ? { ...item, badge: activeAlerts }
+          : item
+      )}
+      activeItem={activeSection}
+      onSelectItem={setActiveSection}
+      user={{
+        name: user?.name || "Administrator",
+        subtitle: user?.department || "Hospital Administrator",
+        initials:
+          user?.name
+            ?.split(" ")
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((p) => p[0].toUpperCase())
+            .join("") || "A",
+      }}
+      onLogout={onLogout}
+      helpTitle="Operations Desk"
+      helpText="Monitor CareSync hospital beds, rosters, departments, and bottlenecks."
+      notifications={notifications}
+      onMarkNotificationRead={markRead}
+      profileDetails={{
+        title: "Administrator Profile",
+        hospital: true,
+        rows: [
+          ...(user?.adminId ? [["Admin ID", user.adminId]] : []),
+          ["Name", user?.name || "Administrator"],
+          ["Email", user?.email || "Authenticated Session"],
+          ["Department", user?.department || "Administration"],
+          ["Role", "Hospital Administrator"],
+          ["Organization", "CareSync Main Hospital"],
+        ],
+      }}
+    >
+      {activeSection === "Dashboard" ? (
+        <>
+          <PageHeader
+            eyebrow="CARESYNC HOSPITAL MANAGEMENT"
+            title="Admin Dashboard"
+            subtitle="Welcome back! Here's your hospital operations overview."
+            actions={
+              <>
                 <span
-                  className={`status-badge ${
-                    error ? "status-error" : "status-success"
+                  className={`cs-badge ${
+                    error ? "cs-badge--danger" : "cs-badge--success"
                   }`}
                 >
-                  <span className="status-indicator" />
                   {error ? "Data Unavailable" : "Data Loaded"}
                 </span>
 
                 <button
                   type="button"
-                  className="refresh-button dashboard-refresh"
+                  className="cs-btn cs-btn--primary"
                   onClick={fetchDashboardData}
                   disabled={loading}
                 >
-                  <span>{loading ? "↻" : "⟳"}</span>
-                  {loading ? "Refreshing..." : "Refresh Dashboard"}
+                  <RefreshIcon size={15} />
+                  <span>{loading ? "Refreshing..." : "Refresh Dashboard"}</span>
                 </button>
-              </div>
+              </>
+            }
+          />
+
+          {error && (
+            <AlertBox
+              tone="danger"
+              message={error}
+              actionLabel="Retry"
+              onAction={fetchDashboardData}
+            />
+          )}
+
+          {loading ? (
+            <div className="cs-panel" style={{ textAlign: "center", padding: 48 }}>
+              <div
+                className="cs-spinner"
+                style={{ margin: "0 auto 12px" }}
+                aria-hidden="true"
+              />
+              <p style={{ color: "var(--cs-text-muted)" }}>
+                Loading hospital information...
+              </p>
             </div>
-
-            {/* Error Message */}
-            {error && (
-              <div className="dashboard-error" role="alert">
-                <span>{error}</span>
-
-                <button
-                  type="button"
-                  onClick={fetchDashboardData}
-                  disabled={loading}
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {loading ? (
-              <div className="dashboard-loading">
-                <div className="dashboard-loader" />
-                <p>Loading hospital information...</p>
-              </div>
-            ) : (
-              <>
-
-                {/* Statistics Cards */}
-                <div className="stats-grid">
-                  {stats.map((stat) => (
-                    <StatCard
-                      key={stat.title}
-                      {...stat}
-                    />
-                  ))}
+          ) : (
+            <>
+              <section className="cs-hero-banner">
+                <div className="cs-hero-banner__copy">
+                  <span className="cs-hero-banner__tag">
+                    HOSPITAL COMMAND CENTER
+                  </span>
+                  <h2>Monitor hospital capacity in real time.</h2>
+                  <p>
+                    Track bed occupancy, staff duty coverage, bottleneck alerts,
+                    and operational audit logs across CareSync.
+                  </p>
+                  <button
+                    type="button"
+                    className="cs-hero-banner__cta"
+                    onClick={() => setActiveSection("Bed Management")}
+                  >
+                    <span>Manage Hospital Beds</span>
+                    <ArrowRightIcon size={15} />
+                  </button>
                 </div>
+                <div className="cs-hero-banner__art" aria-hidden="true">
+                  <HeartPulseIcon size={38} />
+                </div>
+              </section>
 
-                {/* Main Dashboard Grid */}
-                <div className="dashboard-grid">
+              <section className="cs-stats-grid">
+                <StatCard
+                  title="Total Beds"
+                  value={totalBeds.toString()}
+                  caption="CareSync Hospital Overview"
+                  icon={<BedIcon size={19} />}
+                  tone="blue"
+                />
+                <StatCard
+                  title="Available Beds"
+                  value={availableBeds.toString()}
+                  caption="Ready for allocation"
+                  icon={<CheckCircleIcon size={19} />}
+                  tone="green"
+                />
+                <StatCard
+                  title="Occupied Beds"
+                  value={occupiedBeds.toString()}
+                  caption="Currently occupied"
+                  icon={<ActivityIcon size={19} />}
+                  tone="purple"
+                />
+                <StatCard
+                  title="Staff Members"
+                  value={totalStaff.toString()}
+                  caption={`${onDutyStaff} currently on duty`}
+                  icon={<UsersIcon size={19} />}
+                  tone="amber"
+                />
+              </section>
 
-                  {/* Hospital Overview */}
-                  <section className="panel overview-panel">
-                    <div className="panel-header">
-                      <div>
-                        <h2>Hospital Overview</h2>
-                        <p className="panel-description">
-                          Current hospital resource utilization.
-                        </p>
-                      </div>
+              <section className="cs-stats-grid">
+                <StatCard
+                  title="Registered Patients"
+                  value={dashboardStats.patients.toString()}
+                  caption={`${dashboardStats.appointments} total appointments`}
+                  icon={<UsersIcon size={19} />}
+                  tone="teal"
+                />
+                <StatCard
+                  title="Medical Doctors"
+                  value={dashboardStats.doctors.toString()}
+                  caption={`${dashboardStats.departments} active departments`}
+                  icon={<StethoscopeIcon size={19} />}
+                  tone="blue"
+                />
+                <StatCard
+                  title="Active Admissions"
+                  value={dashboardStats.admissions.active.toString()}
+                  caption="Inpatient admissions"
+                  icon={<HeartPulseIcon size={19} />}
+                  tone="purple"
+                />
+                <StatCard
+                  title="Network Referrals"
+                  value={dashboardStats.referrals.total.toString()}
+                  caption={`${dashboardStats.referrals.pending} pending · ${dashboardStats.hospitals} hospitals`}
+                  icon={<TransferIcon size={19} />}
+                  tone="amber"
+                />
+              </section>
 
-                      <span className="panel-icon">▦</span>
+              <div className="cs-grid-2">
+                <section className="cs-panel" style={{ marginBottom: 0 }}>
+                  <div className="cs-panel__header">
+                    <div>
+                      <h2>Hospital Overview</h2>
+                      <p>Current hospital resource utilization.</p>
                     </div>
+                    <span className="cs-stat-icon cs-stat-icon--teal">
+                      <BarChartIcon size={18} />
+                    </span>
+                  </div>
 
-                    {/* Bed Occupancy */}
-                    <div className="resource-block">
-                      <div className="resource-heading">
-                        <span>Bed Occupancy</span>
+                  <div className="cs-stack" style={{ gap: 16 }}>
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 13,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <span style={{ color: "var(--cs-text-secondary)" }}>
+                          Bed Occupancy
+                        </span>
                         <strong>{occupancyRate}%</strong>
                       </div>
-
-                      <div className="progress-track">
+                      <div className="cs-progress-track">
                         <div
-                          className="progress-fill"
+                          className="cs-progress-fill"
                           style={{ width: `${occupancyRate}%` }}
                         />
                       </div>
-
-                      <p className="resource-caption">
+                      <p
+                        style={{
+                          marginTop: 5,
+                          fontSize: 11,
+                          color: "var(--cs-text-muted)",
+                        }}
+                      >
                         {occupiedBeds} occupied out of {totalBeds} beds
                       </p>
                     </div>
 
-                    {/* Bed Availability */}
-                    <div className="resource-block">
-                      <div className="resource-heading">
-                        <span>Bed Availability</span>
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 13,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <span style={{ color: "var(--cs-text-secondary)" }}>
+                          Bed Availability
+                        </span>
                         <strong>{availabilityRate}%</strong>
                       </div>
-
-                      <div className="progress-track">
+                      <div className="cs-progress-track">
                         <div
-                          className="progress-fill green-fill"
+                          className="cs-progress-fill cs-progress-fill--success"
                           style={{ width: `${availabilityRate}%` }}
                         />
                       </div>
-
-                      <p className="resource-caption">
+                      <p
+                        style={{
+                          marginTop: 5,
+                          fontSize: 11,
+                          color: "var(--cs-text-muted)",
+                        }}
+                      >
                         {availableBeds} beds currently available
                       </p>
                     </div>
 
-                    <div className="panel-divider" />
-
-                    <h3 className="resource-subheading">
-                      Staff Availability
-                    </h3>
-
-                    {/* Staff On Duty */}
-                    <div className="resource-block">
-                      <div className="resource-heading">
-                        <span>On Duty</span>
-                        <strong>{onDutyStaff} / {totalStaff}</strong>
-                      </div>
-
-                      <div className="progress-track">
-                        <div
-                          className="progress-fill green-fill"
-                          style={{ width: `${staffDutyRate}%` }}
-                        />
-                      </div>
-
-                      <p className="resource-caption">
-                        {staffDutyRate}% of registered staff
-                      </p>
-                    </div>
-
-                    {/* Staff Off Duty */}
-                    <div className="resource-block">
-                      <div className="resource-heading">
-                        <span>Off Duty</span>
-                        <strong>{offDutyStaff} / {totalStaff}</strong>
-                      </div>
-
-                      <div className="progress-track">
-                        <div
-                          className="progress-fill"
-                          style={{ width: `${staffOffDutyRate}%` }}
-                        />
-                      </div>
-
-                      <p className="resource-caption">
-                        {staffOffDutyRate}% of registered staff
-                      </p>
-                    </div>
-                  </section>
-
-                  {/* Recent Alerts */}
-                  <section className="panel alerts-panel">
-                    <div className="panel-header">
-                      <div>
-                        <h2>Recent Alerts</h2>
-                        <p className="panel-description">
-                          Hospital bottleneck monitoring and notifications.
-                        </p>
-                      </div>
-
-                      <span className="panel-icon alert-panel-icon">!</span>
-                    </div>
-
-                    <div className="alert-summary-grid">
-                      <div className="alert-summary-card">
-                        <span>Total Alerts</span>
-                        <strong>{alerts.length}</strong>
-                      </div>
-
-                      <div className="alert-summary-card critical-summary">
-                        <span>Critical</span>
-                        <strong>{criticalAlerts}</strong>
-                      </div>
-
-                      <div className="alert-summary-card active-summary">
-                        <span>Active</span>
-                        <strong>{activeAlerts}</strong>
-                      </div>
-                    </div>
-
-                    <h3 className="resource-subheading">
-                      Latest Notifications
-                    </h3>
-
-                    {alerts.length === 0 ? (
-                      <div className="empty-alerts">
-                        <span>✓</span>
-                        <strong>No Current Alerts</strong>
-                        <p>
-                          There are currently no bottleneck alerts to display.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="recent-alert-list">
-                        {alerts.slice(0, 3).map((alert, index) => (
-                          <div
-                            className="alert-item warning-alert"
-                            key={alert._id || alert.id || index}
-                          >
-                            <span className="alert-indicator">!</span>
-
-                            <div className="alert-content">
-                              <strong>
-                                {alert.title || "Untitled Alert"}
-                              </strong>
-
-                              <p>
-                                {alert.description || "No description available."}
-                              </p>
-
-                              <small>
-                                {alert.severity || "Unspecified"} ·{" "}
-                                {alert.status || "Unknown"}
-                              </small>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      className="view-alerts-button"
-                      onClick={() =>
-                        setActiveSection("Bottleneck Alerts")
-                      }
+                    <div
+                      style={{
+                        borderTop: "1px solid var(--cs-border)",
+                        paddingTop: 14,
+                      }}
                     >
-                      View All Alerts →
-                    </button>
-                  </section>
-                </div>
+                      <h3 style={{ fontSize: 14, marginBottom: 12 }}>
+                        Staff Availability
+                      </h3>
 
-                {/* Resource Summary */}
-                <section className="panel activity-panel">
-                  <div className="panel-header">
-                    <div>
-                      <h2>Resource Summary</h2>
-                      <p className="panel-description">
-                        Overview of registered hospital resources.
-                      </p>
-                    </div>
-
-                    <span className="panel-icon">◈</span>
-                  </div>
-
-                  <div className="resource-summary-grid">
-
-                    <div className="resource-summary-item">
-                      <span className="activity-dot blue-dot" />
+                      <div style={{ marginBottom: 14 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontSize: 13,
+                            marginBottom: 6,
+                          }}
+                        >
+                          <span style={{ color: "var(--cs-text-secondary)" }}>
+                            On Duty
+                          </span>
+                          <strong>
+                            {onDutyStaff} / {totalStaff}
+                          </strong>
+                        </div>
+                        <div className="cs-progress-track">
+                          <div
+                            className="cs-progress-fill cs-progress-fill--success"
+                            style={{ width: `${staffDutyRate}%` }}
+                          />
+                        </div>
+                        <p
+                          style={{
+                            marginTop: 5,
+                            fontSize: 11,
+                            color: "var(--cs-text-muted)",
+                          }}
+                        >
+                          {staffDutyRate}% of registered staff
+                        </p>
+                      </div>
 
                       <div>
-                        <strong>Bed Management</strong>
-                        <p>
-                          {totalBeds} beds registered in the database.
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontSize: 13,
+                            marginBottom: 6,
+                          }}
+                        >
+                          <span style={{ color: "var(--cs-text-secondary)" }}>
+                            Off Duty
+                          </span>
+                          <strong>
+                            {offDutyStaff} / {totalStaff}
+                          </strong>
+                        </div>
+                        <div className="cs-progress-track">
+                          <div
+                            className="cs-progress-fill cs-progress-fill--warning"
+                            style={{ width: `${staffOffDutyRate}%` }}
+                          />
+                        </div>
+                        <p
+                          style={{
+                            marginTop: 5,
+                            fontSize: 11,
+                            color: "var(--cs-text-muted)",
+                          }}
+                        >
+                          {staffOffDutyRate}% of registered staff
                         </p>
                       </div>
                     </div>
-
-                    <div className="resource-summary-item">
-                      <span className="activity-dot green-dot" />
-
-                      <div>
-                        <strong>Staff Management</strong>
-                        <p>
-                          {totalStaff} staff members registered,{" "}
-                          {onDutyStaff} currently on duty.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="resource-summary-item">
-                      <span className="activity-dot orange-dot" />
-
-                      <div>
-                        <strong>Bottleneck Monitoring</strong>
-                        <p>
-                          {activeAlerts} active alerts detected.
-                        </p>
-                      </div>
-                    </div>
-
-                  </div>
-
-                  <div className="last-updated">
-                    <span>Last updated</span>
-                    <strong>
-                      {lastUpdated || "Not updated yet"}
-                    </strong>
                   </div>
                 </section>
-              </>
-            )}
 
-            {/* Dashboard Footer */}
-            <footer className="dashboard-footer">
-              CareSync · Smart Healthcare Management
-            </footer>
-          </section>
-        ) : (
-          renderActiveSection()
-        )}
-      </main>
-    </div>
+                <section className="cs-panel" style={{ marginBottom: 0 }}>
+                  <div className="cs-panel__header">
+                    <div>
+                      <h2>Recent Alerts</h2>
+                      <p>Hospital bottleneck monitoring and notifications.</p>
+                    </div>
+                    <span className="cs-stat-icon cs-stat-icon--amber">
+                      <AlertTriangleIcon size={18} />
+                    </span>
+                  </div>
+
+                  <div className="cs-metric-tiles">
+                    <div className="cs-metric-tile">
+                      <span>Total Alerts</span>
+                      <strong>{alerts.length}</strong>
+                    </div>
+                    <div className="cs-metric-tile">
+                      <span>Critical</span>
+                      <strong style={{ color: "var(--cs-danger)" }}>
+                        {criticalAlerts}
+                      </strong>
+                    </div>
+                    <div className="cs-metric-tile">
+                      <span>Active</span>
+                      <strong style={{ color: "var(--cs-warning)" }}>
+                        {activeAlerts}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <h3 style={{ fontSize: 14, marginBottom: 12 }}>
+                    Latest Notifications
+                  </h3>
+
+                  {alerts.length === 0 ? (
+                    <div className="cs-empty-state">
+                      <div className="cs-empty-state__icon">
+                        <CheckCircleIcon size={22} />
+                      </div>
+                      <h3>No Current Alerts</h3>
+                      <p>
+                        There are currently no bottleneck alerts to display.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="cs-stack">
+                      {alerts.slice(0, 3).map((alert, index) => (
+                        <div
+                          className="cs-list-card"
+                          key={alert._id || alert.id || index}
+                        >
+                          <span className="cs-stat-icon cs-stat-icon--amber">
+                            <AlertTriangleIcon size={16} />
+                          </span>
+                          <div className="cs-list-card__body">
+                            <h3>{alert.title || "Untitled Alert"}</h3>
+                            <p>
+                              {alert.description || "No description available."}
+                            </p>
+                            <span className="cs-list-card__meta">
+                              {alert.severity || "Unspecified"} ·{" "}
+                              {alert.status || "Unknown"}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--soft cs-btn--full"
+                    style={{ marginTop: 18 }}
+                    onClick={() => setActiveSection("Bottleneck Alerts")}
+                  >
+                    <span>View All Alerts</span>
+                    <ArrowRightIcon size={14} />
+                  </button>
+                </section>
+              </div>
+
+              <section className="cs-panel" style={{ marginBottom: 0 }}>
+                <div className="cs-panel__header">
+                  <div>
+                    <h2>Resource Summary</h2>
+                    <p>Overview of registered hospital resources.</p>
+                  </div>
+                  <span style={{ fontSize: 12, color: "var(--cs-text-muted)" }}>
+                    Last updated:{" "}
+                    <strong style={{ color: "var(--cs-text)" }}>
+                      {lastUpdated || "Not updated yet"}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="cs-metric-tiles">
+                  <div className="cs-metric-tile">
+                    <span>Patients & Doctors</span>
+                    <strong style={{ fontSize: 15 }}>
+                      {dashboardStats.patients} patients · {dashboardStats.doctors}{" "}
+                      doctors
+                    </strong>
+                  </div>
+                  <div className="cs-metric-tile">
+                    <span>Admissions & Appointments</span>
+                    <strong style={{ fontSize: 15 }}>
+                      {dashboardStats.admissions.active} admitted ·{" "}
+                      {dashboardStats.appointments} appts
+                    </strong>
+                  </div>
+                  <div className="cs-metric-tile">
+                    <span>Departments & Hospitals</span>
+                    <strong style={{ fontSize: 15 }}>
+                      {dashboardStats.departments} depts ·{" "}
+                      {dashboardStats.hospitals} hospitals
+                    </strong>
+                  </div>
+                  <div className="cs-metric-tile">
+                    <span>Network Referrals</span>
+                    <strong style={{ fontSize: 15 }}>
+                      {dashboardStats.referrals.total} total (
+                      {dashboardStats.referrals.pending} pending)
+                    </strong>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+        </>
+      ) : (
+        renderActiveSection()
+      )}
+    </AppShell>
   );
 }
 

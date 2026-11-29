@@ -1,8 +1,24 @@
-
 import { useCallback, useState, useEffect } from "react";
+import PageHeader from "../../components/PageHeader";
+import StatCard from "../../components/StatCard";
+import DataTable from "../../components/DataTable";
+import AlertBox from "../../components/AlertBox";
+import {
+  CalendarIcon,
+  CheckCircleIcon,
+  ClockIcon,
+} from "../../components/Icons";
 import { apiRequest } from "../../services/api";
 
-function Attendance() {
+const SHIFT_HOURS = {
+  Morning: "8:00 AM – 4:00 PM",
+  Evening: "4:00 PM – 12:00 AM",
+  Night: "12:00 AM – 8:00 AM",
+};
+
+function Attendance({ user }) {
+  const shiftLabel = user?.shift || "Morning";
+  const shiftHours = SHIFT_HOURS[shiftLabel] || "Assigned Shift Schedule";
   const today = new Date().toLocaleDateString("en-IN");
 
   const [attendance, setAttendance] = useState({
@@ -21,8 +37,7 @@ function Attendance() {
   const loadAttendance = useCallback(async () => {
     try {
       const data = await apiRequest("/staff-attendance");
-
-      const todayRecord = data.find(record => record.date === today);
+      const todayRecord = data.find((record) => record.date === today);
 
       let currentStatus = "Not Checked In";
 
@@ -47,10 +62,42 @@ function Attendance() {
   }, [today]);
 
   useEffect(() => {
-    // Loading remote records is an external synchronization effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadAttendance();
-  }, [loadAttendance]);
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const data = await apiRequest("/staff-attendance");
+        if (cancelled) return;
+        const todayRecord = data.find((record) => record.date === today);
+
+        let currentStatus = "Not Checked In";
+        if (todayRecord?.checkIn && !todayRecord?.checkOut) {
+          currentStatus = "Checked In";
+        } else if (todayRecord?.checkOut) {
+          currentStatus = "Checked Out";
+        }
+
+        setAttendance({
+          status: currentStatus,
+          checkIn: todayRecord?.checkIn || "",
+          checkOut: todayRecord?.checkOut || "",
+          records: data,
+          todayId: todayRecord?._id || null,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || "Failed to load attendance");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [today]);
 
   const getTime = () =>
     new Date().toLocaleTimeString("en-IN", {
@@ -63,7 +110,6 @@ function Attendance() {
 
     try {
       setError("");
-
       const time = getTime();
 
       const record = await apiRequest("/staff-attendance", {
@@ -76,7 +122,7 @@ function Attendance() {
         }),
       });
 
-      setAttendance(prev => ({
+      setAttendance((prev) => ({
         ...prev,
         status: "Checked In",
         checkIn: time,
@@ -94,24 +140,21 @@ function Attendance() {
 
     try {
       setError("");
-
       const time = getTime();
 
       const updated = await apiRequest(
         `/staff-attendance/${attendance.todayId}`,
         {
           method: "PUT",
-          body: JSON.stringify({
-            checkOut: time,
-          }),
+          body: JSON.stringify({ checkOut: time }),
         }
       );
 
-      setAttendance(prev => ({
+      setAttendance((prev) => ({
         ...prev,
         status: "Checked Out",
         checkOut: time,
-        records: prev.records.map(record =>
+        records: prev.records.map((record) =>
           record._id === updated._id ? updated : record
         ),
       }));
@@ -120,147 +163,138 @@ function Attendance() {
     }
   };
 
-  return (
-    <div style={{ color: "#173b35" }}>
-      <style>{`
-        .att-card {
-          background:white;
-          padding:22px;
-          border-radius:14px;
-          box-shadow:0 3px 14px #1b44340a;
-          margin-bottom:20px;
-        }
-        .att-grid {
-          display:grid;
-          grid-template-columns:repeat(3,minmax(0,1fr));
-          gap:16px;
-          margin-bottom:20px;
-        }
-        .att-label { color:#82938e;font-size:12px;margin-bottom:10px; }
-        .att-value { font-size:24px;font-weight:bold; }
-        .att-btn {
-          border:0;background:#13966c;color:white;
-          padding:12px 20px;border-radius:8px;
-          cursor:pointer;font-weight:bold;margin-right:10px;
-        }
-        .att-btn:disabled { background:#aabbb3;cursor:not-allowed; }
-        .att-table { width:100%;border-collapse:collapse; }
-        .att-table th,.att-table td {
-          padding:14px;text-align:left;
-          border-bottom:1px solid #edf1ef;font-size:12px;
-        }
-        .att-table th { background:#f5f8f6;color:#82938e; }
-        @media(max-width:650px) {
-          .att-grid { grid-template-columns:1fr; }
-          .att-card { overflow-x:auto; }
-        }
-      `}</style>
+  const columns = [
+    { key: "date", label: "Date" },
+    {
+      key: "checkIn",
+      label: "Check In",
+      render: (record) => record.checkIn || "Not recorded",
+    },
+    {
+      key: "checkOut",
+      label: "Check Out",
+      render: (record) => record.checkOut || "Not recorded",
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (record) => (
+        <span className="cs-badge cs-badge--success">{record.status}</span>
+      ),
+    },
+  ];
 
-      <h2 style={{ fontSize:20 }}>My Attendance</h2>
-      <p style={{ color:"#82938e",fontSize:13,marginBottom:22 }}>
-        Track your daily attendance and working hours.
-      </p>
+  return (
+    <div>
+      <PageHeader
+        eyebrow="STAFF WORKSPACE · ATTENDANCE"
+        title="My Attendance"
+        subtitle="Track your daily attendance, check-ins, and working hours."
+      />
 
       {error && (
-        <div className="att-card" style={{ color:"#d65d4c" }}>
-          {error}
-          <button className="att-btn" onClick={loadAttendance}>
-            Retry
-          </button>
-        </div>
+        <AlertBox
+          tone="danger"
+          message={error}
+          actionLabel="Retry"
+          onAction={loadAttendance}
+        />
       )}
 
       {loading ? (
-        <div className="att-card">Loading attendance...</div>
+        <div className="cs-panel">Loading attendance...</div>
       ) : (
         <>
-          <div className="att-grid">
-            <div className="att-card">
-              <div className="att-label">Today's Date</div>
-              <div className="att-value">{today}</div>
-            </div>
+          <section className="cs-stats-grid cs-stats-grid--3">
+            <StatCard
+              title="Today's Date"
+              value={today}
+              icon={<CalendarIcon size={19} />}
+              tone="teal"
+            />
+            <StatCard
+              title="Attendance Status"
+              value={status}
+              icon={<CheckCircleIcon size={19} />}
+              tone={status === "Not Checked In" ? "amber" : "green"}
+            />
+            <StatCard
+              title="Working Shift"
+              value={shiftLabel}
+              caption={shiftHours}
+              icon={<ClockIcon size={19} />}
+              tone="blue"
+            />
+          </section>
 
-            <div className="att-card">
-              <div className="att-label">Attendance Status</div>
-              <div
-                className="att-value"
-                style={{
-                  color: status === "Not Checked In" ? "#c18b32" : "#13966c",
-                  fontSize:19,
-                }}
+          <section className="cs-panel">
+            <div className="cs-panel__header">
+              <div>
+                <h2>Attendance Check In / Check Out</h2>
+                <p>Record your shift start and completion timestamps.</p>
+              </div>
+              <span
+                className={`cs-badge ${
+                  status === "Not Checked In"
+                    ? "cs-badge--warning"
+                    : "cs-badge--success"
+                }`}
               >
                 {status}
+              </span>
+            </div>
+
+            <div className="cs-form-grid" style={{ marginBottom: 18 }}>
+              <div className="cs-metric-tile">
+                <span>Check-in</span>
+                <strong style={{ fontSize: 18 }}>
+                  {checkIn || "Not recorded"}
+                </strong>
+              </div>
+              <div className="cs-metric-tile">
+                <span>Check-out</span>
+                <strong style={{ fontSize: 18 }}>
+                  {checkOut || "Not recorded"}
+                </strong>
               </div>
             </div>
 
-            <div className="att-card">
-              <div className="att-label">Working Shift</div>
-              <div className="att-value">Morning</div>
-              <small style={{color:"#82938e"}}>8 AM – 4 PM</small>
+            <div className="cs-form-actions">
+              <button
+                type="button"
+                className="cs-btn cs-btn--primary"
+                onClick={handleCheckIn}
+                disabled={status !== "Not Checked In"}
+              >
+                Check In
+              </button>
+
+              <button
+                type="button"
+                className="cs-btn cs-btn--soft"
+                onClick={handleCheckOut}
+                disabled={status !== "Checked In"}
+              >
+                Check Out
+              </button>
             </div>
-          </div>
+          </section>
 
-          <div className="att-card">
-            <h3 style={{marginTop:0}}>Attendance Check In / Check Out</h3>
+          <section className="cs-panel">
+            <div className="cs-panel__header">
+              <div>
+                <h2>Attendance History</h2>
+                <p>Recent daily attendance records</p>
+              </div>
+            </div>
 
-            <p style={{fontSize:13,color:"#82938e"}}>
-              Check-in: {checkIn || "Not recorded"}
-            </p>
-
-            <p style={{fontSize:13,color:"#82938e"}}>
-              Check-out: {checkOut || "Not recorded"}
-            </p>
-
-            <button
-              className="att-btn"
-              onClick={handleCheckIn}
-              disabled={status !== "Not Checked In"}
-            >
-              Check In
-            </button>
-
-            <button
-              className="att-btn"
-              onClick={handleCheckOut}
-              disabled={status !== "Checked In"}
-            >
-              Check Out
-            </button>
-          </div>
-
-          <div className="att-card">
-            <h3 style={{marginTop:0}}>Attendance History</h3>
-
-            <table className="att-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Check In</th>
-                  <th>Check Out</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {records.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" style={{textAlign:"center"}}>
-                      No attendance records yet.
-                    </td>
-                  </tr>
-                ) : (
-                  records.map(record => (
-                    <tr key={record._id}>
-                      <td>{record.date}</td>
-                      <td>{record.checkIn || "Not recorded"}</td>
-                      <td>{record.checkOut || "Not recorded"}</td>
-                      <td>{record.status}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+            <DataTable
+              columns={columns}
+              rows={records}
+              emptyTitle="No attendance records yet"
+              emptyMessage="Check in to create your first attendance log."
+            />
+          </section>
         </>
       )}
     </div>

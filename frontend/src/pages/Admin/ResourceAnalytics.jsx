@@ -1,36 +1,75 @@
-
-import React, { useEffect, useState } from "react";
-import { getBeds, getStaff } from "../../services/adminApi";
+import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import StatCard from "../../components/StatCard";
+import AlertBox from "../../components/AlertBox";
+import {
+  ActivityIcon,
+  BedIcon,
+  CheckCircleIcon,
+  RefreshIcon,
+  UsersIcon,
+} from "../../components/Icons";
+import { getAdminDashboardStats, getBeds, getStaff } from "../../services/adminApi";
 
 const ResourceAnalytics = () => {
   const [period, setPeriod] = useState("Today");
   const [beds, setBeds] = useState([]);
   const [staff, setStaff] = useState([]);
+  const [platformStats, setPlatformStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const fetchResources = async () => {
+  const fetchResources = useCallback(async () => {
     try {
       setError("");
       setLoading(true);
 
-      const [bedData, staffData] = await Promise.all([
+      const [bedData, staffData, statsData] = await Promise.all([
         getBeds(),
         getStaff(),
+        getAdminDashboardStats(),
       ]);
 
       setBeds(bedData);
       setStaff(staffData);
+      setPlatformStats(statsData);
     } catch (err) {
       console.error("Unable to load resource analytics:", err);
       setError("Unable to load resource data. Please try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchResources();
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const [bedData, staffData, statsData] = await Promise.all([
+          getBeds(),
+          getStaff(),
+          getAdminDashboardStats(),
+        ]);
+        if (!cancelled) {
+          setBeds(bedData);
+          setStaff(staffData);
+          setPlatformStats(statsData);
+        }
+      } catch (err) {
+        console.error("Unable to load resource analytics:", err);
+        if (!cancelled) {
+          setError("Unable to load resource data. Please try again.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const getPeriodStart = () => {
@@ -58,18 +97,12 @@ const ResourceAnalytics = () => {
   ).length;
 
   const staffAddedInPeriod = staff.filter(
-    (member) =>
-      member.createdAt &&
-      new Date(member.createdAt) >= periodStart
+    (member) => member.createdAt && new Date(member.createdAt) >= periodStart
   ).length;
 
   const totalBeds = beds.length;
-  const occupiedBeds = beds.filter(
-    (bed) => bed.status === "Occupied"
-  ).length;
-  const availableBeds = beds.filter(
-    (bed) => bed.status === "Available"
-  ).length;
+  const occupiedBeds = beds.filter((bed) => bed.status === "Occupied").length;
+  const availableBeds = beds.filter((bed) => bed.status === "Available").length;
 
   const totalStaff = staff.length;
   const onDutyStaff = staff.filter(
@@ -87,269 +120,215 @@ const ResourceAnalytics = () => {
     ? Math.round((onDutyStaff / totalStaff) * 100)
     : 0;
 
-  const styles = {
-    page: {
-      padding: "30px",
-      minHeight: "100vh",
-      background: "#f5f7fb",
-      fontFamily: "Arial, sans-serif",
-      color: "#1e293b",
-    },
-    heading: {
-      fontSize: "28px",
-      margin: "8px 0",
-    },
-    subtitle: {
-      color: "#64748b",
-      marginBottom: "25px",
-    },
-    toolbar: {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      flexWrap: "wrap",
-      gap: "15px",
-      marginBottom: "25px",
-    },
-    select: {
-      padding: "11px 14px",
-      border: "1px solid #cbd5e1",
-      borderRadius: "8px",
-      background: "#ffffff",
-      fontSize: "14px",
-    },
-    button: {
-      padding: "11px 16px",
-      border: "none",
-      borderRadius: "8px",
-      background: "#2563eb",
-      color: "#ffffff",
-      cursor: "pointer",
-      fontWeight: "600",
-    },
-    grid: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-      gap: "18px",
-      marginBottom: "25px",
-    },
-    card: {
-      background: "#ffffff",
-      padding: "22px",
-      borderRadius: "12px",
-      boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)",
-    },
-    label: {
-      color: "#64748b",
-      fontSize: "14px",
-    },
-    value: {
-      fontSize: "29px",
-      fontWeight: "bold",
-      marginTop: "12px",
-    },
-    sectionTitle: {
-      fontSize: "19px",
-      marginTop: 0,
-      marginBottom: "20px",
-    },
-    progressBackground: {
-      height: "12px",
-      background: "#e2e8f0",
-      borderRadius: "20px",
-      overflow: "hidden",
-      margin: "15px 0",
-    },
-    metricRow: {
-      display: "flex",
-      justifyContent: "space-between",
-      gap: "15px",
-      padding: "15px 0",
-      borderBottom: "1px solid #e2e8f0",
-      fontSize: "14px",
-    },
-    note: {
-      marginTop: "20px",
-      color: "#64748b",
-      fontSize: "13px",
-      lineHeight: "1.6",
-    },
-  };
-
   if (loading) {
     return (
-      <main style={styles.page}>
-        <h1 style={styles.heading}>Resource Analytics</h1>
-        <p>Loading resource data...</p>
-      </main>
+      <div>
+        <PageHeader
+          eyebrow="ADMINISTRATION · REPORTS"
+          title="Resource Analytics"
+          subtitle="Monitor current hospital beds and staff resources."
+        />
+        <div className="cs-panel">Loading resource data...</div>
+      </div>
     );
   }
 
   return (
-    <main style={styles.page}>
-      <div style={{ color: "#64748b", fontSize: "12px", fontWeight: "bold" }}>
-        ADMINISTRATION / REPORTS
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="ADMINISTRATION / REPORTS"
+        title="Resource Analytics"
+        subtitle="Monitor current hospital beds and staff resources."
+        actions={
+          <>
+            <select
+              className="cs-select cs-select--compact"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+              aria-label="Record creation period"
+            >
+              <option value="Today">Today</option>
+              <option value="Week">This Week</option>
+              <option value="Month">This Month</option>
+            </select>
 
-      <div style={styles.toolbar}>
-        <div>
-          <h1 style={styles.heading}>Resource Analytics</h1>
-          <p style={{ ...styles.subtitle, marginBottom: 0 }}>
-            Monitor current hospital beds and staff resources.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-          <select
-            style={styles.select}
-            value={period}
-            onChange={(event) => setPeriod(event.target.value)}
-            aria-label="Record creation period"
-          >
-            <option value="Today">Today</option>
-            <option value="Week">This Week</option>
-            <option value="Month">This Month</option>
-          </select>
-
-          <button
-            type="button"
-            style={styles.button}
-            onClick={fetchResources}
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              className="cs-btn cs-btn--primary"
+              onClick={fetchResources}
+            >
+              <RefreshIcon size={15} />
+              <span>Refresh</span>
+            </button>
+          </>
+        }
+      />
 
       {error && (
-        <div
-          role="alert"
-          style={{
-            background: "#fee2e2",
-            color: "#991b1b",
-            padding: "14px",
-            borderRadius: "8px",
-            marginBottom: "20px",
-          }}
-        >
-          {error}
-          <button
-            type="button"
-            onClick={fetchResources}
-            style={{ marginLeft: "12px", cursor: "pointer" }}
-          >
-            Retry
-          </button>
-        </div>
+        <AlertBox
+          tone="danger"
+          message={error}
+          actionLabel="Retry"
+          onAction={fetchResources}
+        />
       )}
 
-      <section style={styles.grid}>
-        <div style={styles.card}>
-          <div style={styles.label}>Total Beds</div>
-          <div style={styles.value}>{totalBeds}</div>
-          <div style={styles.note}>Current database records</div>
-        </div>
-
-        <div style={styles.card}>
-          <div style={styles.label}>Occupied Beds</div>
-          <div style={styles.value}>{occupiedBeds}</div>
-          <div style={styles.note}>Currently marked occupied</div>
-        </div>
-
-        <div style={styles.card}>
-          <div style={styles.label}>Available Beds</div>
-          <div style={styles.value}>{availableBeds}</div>
-          <div style={styles.note}>Currently marked available</div>
-        </div>
-
-        <div style={styles.card}>
-          <div style={styles.label}>Total Staff</div>
-          <div style={styles.value}>{totalStaff}</div>
-          <div style={styles.note}>Current database records</div>
-        </div>
+      <section className="cs-stats-grid">
+        <StatCard
+          title="Total Beds"
+          value={totalBeds}
+          caption="Current database records"
+          icon={<BedIcon size={19} />}
+          tone="blue"
+        />
+        <StatCard
+          title="Occupied Beds"
+          value={occupiedBeds}
+          caption="Currently marked occupied"
+          icon={<ActivityIcon size={19} />}
+          tone="amber"
+        />
+        <StatCard
+          title="Available Beds"
+          value={availableBeds}
+          caption="Currently marked available"
+          icon={<CheckCircleIcon size={19} />}
+          tone="green"
+        />
+        <StatCard
+          title="Total Staff"
+          value={totalStaff}
+          caption="Current database records"
+          icon={<UsersIcon size={19} />}
+          tone="teal"
+        />
       </section>
 
-      <section style={styles.grid}>
-        <div style={styles.card}>
-          <h2 style={styles.sectionTitle}>Bed Occupancy</h2>
-          <strong style={{ fontSize: "25px" }}>{occupancyRate}%</strong>
-
-          <div style={styles.progressBackground}>
-            <div
+      <section className="cs-grid-2">
+        <div className="cs-panel" style={{ marginBottom: 0 }}>
+          <div className="cs-panel__header">
+            <div>
+              <h2>Bed Occupancy</h2>
+              <p>Live ward utilization</p>
+            </div>
+            <strong
               style={{
-                width: `${occupancyRate}%`,
-                height: "100%",
-                background: "#2563eb",
-                borderRadius: "20px",
+                fontFamily: "var(--cs-font-display)",
+                fontSize: 22,
+                color: "var(--cs-primary)",
               }}
+            >
+              {occupancyRate}%
+            </strong>
+          </div>
+
+          <div className="cs-progress-track" style={{ marginBottom: 12 }}>
+            <div
+              className="cs-progress-fill"
+              style={{ width: `${occupancyRate}%` }}
             />
           </div>
 
-          <p style={styles.note}>
+          <p style={{ color: "var(--cs-text-muted)", fontSize: 13 }}>
             {occupiedBeds} occupied out of {totalBeds} total beds.
           </p>
         </div>
 
-        <div style={styles.card}>
-          <h2 style={styles.sectionTitle}>Staff Duty Overview</h2>
-          <strong style={{ fontSize: "25px" }}>{staffDutyRate}%</strong>
-
-          <div style={styles.progressBackground}>
-            <div
+        <div className="cs-panel" style={{ marginBottom: 0 }}>
+          <div className="cs-panel__header">
+            <div>
+              <h2>Staff Duty Overview</h2>
+              <p>Active shift coverage</p>
+            </div>
+            <strong
               style={{
-                width: `${staffDutyRate}%`,
-                height: "100%",
-                background: "#16a34a",
-                borderRadius: "20px",
+                fontFamily: "var(--cs-font-display)",
+                fontSize: 22,
+                color: "var(--cs-success)",
               }}
+            >
+              {staffDutyRate}%
+            </strong>
+          </div>
+
+          <div className="cs-progress-track" style={{ marginBottom: 14 }}>
+            <div
+              className="cs-progress-fill cs-progress-fill--success"
+              style={{ width: `${staffDutyRate}%` }}
             />
           </div>
 
-          <div style={styles.metricRow}>
-            <span>On Duty</span>
-            <strong>{onDutyStaff}</strong>
-          </div>
-
-          <div style={{ ...styles.metricRow, borderBottom: "none" }}>
-            <span>Off Duty</span>
-            <strong>{offDutyStaff}</strong>
+          <div className="cs-detail-list">
+            <div className="cs-detail-row">
+              <span>On Duty</span>
+              <strong>{onDutyStaff}</strong>
+            </div>
+            <div className="cs-detail-row">
+              <span>Off Duty</span>
+              <strong>{offDutyStaff}</strong>
+            </div>
           </div>
         </div>
       </section>
 
-      <section style={styles.card}>
-        <h2 style={styles.sectionTitle}>Resource Summary</h2>
-
-        <div style={styles.metricRow}>
-          <span>Beds added during {period}</span>
-          <strong>{bedsAddedInPeriod}</strong>
+      <section className="cs-panel" style={{ marginBottom: 0 }}>
+        <div className="cs-panel__header">
+          <div>
+            <h2>Resource Summary</h2>
+            <p>Creation activity and current totals</p>
+          </div>
         </div>
 
-        <div style={styles.metricRow}>
-          <span>Staff added during {period}</span>
-          <strong>{staffAddedInPeriod}</strong>
+        <div className="cs-detail-list">
+          <div className="cs-detail-row">
+            <span>Beds added during {period}</span>
+            <strong>{bedsAddedInPeriod}</strong>
+          </div>
+          <div className="cs-detail-row">
+            <span>Staff added during {period}</span>
+            <strong>{staffAddedInPeriod}</strong>
+          </div>
+          <div className="cs-detail-row">
+            <span>Total beds</span>
+            <strong>{totalBeds}</strong>
+          </div>
+          <div className="cs-detail-row">
+            <span>Total staff</span>
+            <strong>{totalStaff}</strong>
+          </div>
+          {platformStats && (
+            <>
+              <div className="cs-detail-row">
+                <span>Registered patients</span>
+                <strong>{platformStats.patients ?? 0}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Active doctors</span>
+                <strong>{platformStats.doctors ?? 0}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Total appointments</span>
+                <strong>{platformStats.appointments ?? 0}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Active inpatient admissions</span>
+                <strong>{platformStats.admissions?.active ?? 0}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Active hospital departments</span>
+                <strong>{platformStats.departments ?? 0}</strong>
+              </div>
+            </>
+          )}
         </div>
 
-        <div style={styles.metricRow}>
-          <span>Total beds</span>
-          <strong>{totalBeds}</strong>
-        </div>
-
-        <div style={styles.metricRow}>
-          <span>Total staff</span>
-          <strong>{totalStaff}</strong>
-        </div>
-
-        <p style={styles.note}>
-          The period selector filters records by their creation date.
-          Current bed occupancy and staff duty figures always show the
-          latest database status, not historical snapshots.
-          Patient, doctor and appointment statistics are not included
-          because those modules are outside this Admin module's current
-          database integration.
+        <p className="cs-demo-note" style={{ textAlign: "left" }}>
+          The period selector filters bed and staff records by creation date.
+          Hospital occupancy, duty coverage, patient, doctor, admission, and
+          appointment metrics reflect live CareSync database totals.
         </p>
       </section>
-    </main>
+    </div>
   );
 };
 

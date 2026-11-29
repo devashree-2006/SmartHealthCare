@@ -1,5 +1,9 @@
-
 import { useMemo, useState, useEffect } from "react";
+import PageHeader from "../../components/PageHeader";
+import AlertBox from "../../components/AlertBox";
+import Modal from "../../components/Modal";
+import ConfirmModal from "../../components/ConfirmModal";
+import { ClipboardIcon, PlusIcon, SearchIcon } from "../../components/Icons";
 import { apiRequest } from "../../services/api";
 
 function HandoverSummaries({ doctorId }) {
@@ -11,6 +15,7 @@ function HandoverSummaries({ doctorId }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -22,12 +27,9 @@ function HandoverSummaries({ doctorId }) {
     notes: "",
   });
 
-  // Check whether the doctor ID is a valid MongoDB ID.
   const validDoctorId =
-    typeof doctorId === "string" &&
-    /^[a-f\d]{24}$/i.test(doctorId);
+    typeof doctorId === "string" && /^[a-f\d]{24}$/i.test(doctorId);
 
-  // Fetch handover records from MongoDB.
   useEffect(() => {
     if (!validDoctorId) {
       return;
@@ -50,7 +52,6 @@ function HandoverSummaries({ doctorId }) {
     fetchHandovers();
   }, [doctorId, validDoctorId]);
 
-  // Search handover records.
   const filteredSummaries = useMemo(() => {
     const term = search.toLowerCase().trim();
 
@@ -61,13 +62,10 @@ function HandoverSummaries({ doctorId }) {
         summary.treatment,
         summary.followUp,
         summary.notes,
-      ].some((value) =>
-        (value || "").toLowerCase().includes(term)
-      )
+      ].some((value) => (value || "").toLowerCase().includes(term))
     );
   }, [summaries, search]);
 
-  // Update form fields.
   function updateField(event) {
     const { name, value } = event.target;
 
@@ -77,7 +75,6 @@ function HandoverSummaries({ doctorId }) {
     }));
   }
 
-  // Reset form.
   function resetForm() {
     setForm({
       patientName: "",
@@ -88,7 +85,6 @@ function HandoverSummaries({ doctorId }) {
     });
   }
 
-  // Create and save a handover in MongoDB.
   async function saveSummary(event) {
     event.preventDefault();
 
@@ -107,10 +103,7 @@ function HandoverSummaries({ doctorId }) {
         body: JSON.stringify(form),
       });
 
-      setSummaries((previous) => [
-        data.handover,
-        ...previous,
-      ]);
+      setSummaries((previous) => [data.handover, ...previous]);
 
       resetForm();
       setShowForm(false);
@@ -122,11 +115,13 @@ function HandoverSummaries({ doctorId }) {
     }
   }
 
-  // Delete a handover from MongoDB.
-  async function deleteSummary(id) {
-    if (!window.confirm("Delete this handover summary?")) {
-      return;
-    }
+  function deleteSummary(id) {
+    setConfirmDeleteId(id);
+  }
+
+  async function confirmDeleteSummary() {
+    const id = confirmDeleteId;
+    if (!id) return;
 
     setDeletingId(id);
     setError("");
@@ -143,204 +138,214 @@ function HandoverSummaries({ doctorId }) {
         setSelectedSummary(null);
       }
 
+      setConfirmDeleteId(null);
       setMessage("Handover summary deleted successfully!");
     } catch (err) {
+      setConfirmDeleteId(null);
       setError(err.message || "Unable to delete handover.");
     } finally {
       setDeletingId(null);
     }
   }
 
-  // Format date.
   function formatDate(date) {
     if (!date) return "Date unavailable";
-
     return new Date(date).toLocaleString();
   }
 
-  // Show loading while doctor information is being fetched.
   if (!validDoctorId) {
     return (
-      <div className="handover-page">
-        <div className="handover-card">
-          <h2>Loading doctor information...</h2>
-          <p>Please wait while your Doctor Profile is loaded.</p>
-        </div>
-      </div>
+      <section className="cs-panel">
+        <h2>Loading doctor information...</h2>
+        <p style={{ color: "var(--cs-text-muted)", marginTop: 6 }}>
+          Please wait while your Doctor Profile is loaded.
+        </p>
+      </section>
     );
   }
 
   return (
-    <div className="handover-page">
-      <div className="handover-heading">
-        <div>
-          <p className="handover-eyebrow">DOCTOR WORKSPACE</p>
-          <h1>Handover Summaries</h1>
-          <p className="handover-subtitle">
-            Create and review clinical handover summaries.
-          </p>
-        </div>
+    <div>
+      <PageHeader
+        eyebrow="DOCTOR WORKSPACE · HANDOVERS"
+        title="Handover Summaries"
+        subtitle="Create and review clinical handover summaries."
+        actions={
+          <button
+            className="cs-btn cs-btn--primary"
+            type="button"
+            onClick={() => {
+              setSelectedSummary(null);
+              setShowForm((previous) => !previous);
+              setMessage("");
+              setError("");
+            }}
+          >
+            {!showForm && <PlusIcon size={16} />}
+            <span>{showForm ? "Cancel" : "New Handover"}</span>
+          </button>
+        }
+      />
 
-        <button
-          className="handover-primary-button"
-          type="button"
-          onClick={() => {
-            setSelectedSummary(null);
-            setShowForm((previous) => !previous);
-            setMessage("");
-            setError("");
-          }}
-        >
-          {showForm ? "Cancel" : "+ New Handover"}
-        </button>
-      </div>
-
-      <div className="handover-notice">
-        <strong>Clinical handover workspace</strong>
-        <span>
-          Handover summaries are stored in MongoDB under the
-          doctor's record. Use only authorized patient information.
-        </span>
-      </div>
+      <AlertBox
+        tone="info"
+        title="Clinical handover workspace"
+        message="Handover summaries are stored in MongoDB under the doctor's record. Use only authorized patient information."
+      />
 
       {message && (
-        <div className="handover-notice">
-          <strong>{message}</strong>
-        </div>
+        <AlertBox
+          tone="success"
+          message={message}
+          onDismiss={() => setMessage("")}
+        />
       )}
 
       {error && (
-        <div className="handover-notice">
-          <strong>Error</strong>
-          <span>{error}</span>
-          <button
-            type="button"
-            className="handover-secondary-button"
-            onClick={() => setError("")}
-          >
-            Dismiss
-          </button>
-        </div>
+        <AlertBox
+          tone="danger"
+          title="Error"
+          message={error}
+          onDismiss={() => setError("")}
+        />
       )}
 
       {showForm && (
-        <section className="handover-card">
-          <h2>Create Handover Summary</h2>
+        <section className="cs-panel">
+          <div className="cs-panel__header">
+            <div>
+              <h2>Create Handover Summary</h2>
+              <p>Document clinical status, treatment, and follow-up instructions.</p>
+            </div>
+          </div>
 
-          <form onSubmit={saveSummary}>
-            <div className="handover-form-grid">
-              <label>
-                Patient name *
+          <form className="cs-form" onSubmit={saveSummary}>
+            <div className="cs-form-grid">
+              <div className="cs-field">
+                <label htmlFor="ho-patient">Patient name *</label>
                 <input
+                  id="ho-patient"
+                  className="cs-input"
                   name="patientName"
                   value={form.patientName}
                   onChange={updateField}
                   placeholder="Enter patient name"
                   required
                 />
-              </label>
+              </div>
 
-              <label>
-                Current condition *
+              <div className="cs-field">
+                <label htmlFor="ho-condition">Current condition *</label>
                 <input
+                  id="ho-condition"
+                  className="cs-input"
                   name="condition"
                   value={form.condition}
                   onChange={updateField}
                   placeholder="Brief condition"
                   required
                 />
-              </label>
+              </div>
 
-              <label>
-                Treatment provided
+              <div className="cs-field">
+                <label htmlFor="ho-treatment">Treatment provided</label>
                 <textarea
+                  id="ho-treatment"
+                  className="cs-textarea"
                   name="treatment"
                   value={form.treatment}
                   onChange={updateField}
                   placeholder="Treatment or care provided"
                   rows="3"
                 />
-              </label>
+              </div>
 
-              <label>
-                Follow-up instructions
+              <div className="cs-field">
+                <label htmlFor="ho-followup">Follow-up instructions</label>
                 <textarea
+                  id="ho-followup"
+                  className="cs-textarea"
                   name="followUp"
                   value={form.followUp}
                   onChange={updateField}
                   placeholder="Next steps or follow-up"
                   rows="3"
                 />
-              </label>
+              </div>
 
-              <label className="handover-full-width">
-                Additional notes
+              <div className="cs-field cs-field--full">
+                <label htmlFor="ho-notes">Additional notes</label>
                 <textarea
+                  id="ho-notes"
+                  className="cs-textarea"
                   name="notes"
                   value={form.notes}
                   onChange={updateField}
                   placeholder="Other handover information"
                   rows="3"
                 />
-              </label>
+              </div>
             </div>
 
-            <button
-              className="handover-primary-button"
-              type="submit"
-              disabled={saving}
-            >
-              {saving ? "Saving..." : "Save Handover"}
-            </button>
+            <div>
+              <button
+                className="cs-btn cs-btn--primary"
+                type="submit"
+                disabled={saving}
+              >
+                {saving ? "Saving..." : "Save Handover"}
+              </button>
+            </div>
           </form>
         </section>
       )}
 
-      <section className="handover-card">
-        <div className="handover-list-heading">
+      <section className="cs-panel">
+        <div className="cs-panel__header">
           <div>
             <h2>Handover Records</h2>
             <p>Records retrieved from MongoDB.</p>
           </div>
-
-          <span className="handover-count">
-            {summaries.length}{" "}
-            {summaries.length === 1 ? "record" : "records"}
+          <span className="cs-badge cs-badge--primary">
+            {summaries.length} {summaries.length === 1 ? "record" : "records"}
           </span>
         </div>
 
-        <input
-          className="handover-search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by patient, condition or treatment..."
-          aria-label="Search handover summaries"
-        />
+        <div className="cs-toolbar">
+          <div className="cs-search-box">
+            <SearchIcon size={16} />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by patient, condition or treatment..."
+              aria-label="Search handover summaries"
+            />
+          </div>
+        </div>
 
         {loading ? (
-          <div className="handover-empty">
+          <div className="cs-empty-state">
             <h3>Loading handover records...</h3>
             <p>Please wait.</p>
           </div>
         ) : filteredSummaries.length === 0 ? (
-          <div className="handover-empty">
-            <div className="handover-empty-icon">▤</div>
-
+          <div className="cs-empty-state">
+            <div className="cs-empty-state__icon">
+              <ClipboardIcon size={22} />
+            </div>
             <h3>
               {summaries.length === 0
                 ? "No handover summaries yet"
                 : "No matching summaries"}
             </h3>
-
             <p>
               {summaries.length === 0
                 ? "Create a handover summary to see it listed here."
                 : "Try another patient name or search term."}
             </p>
-
             {summaries.length === 0 && (
               <button
-                className="handover-secondary-button"
+                className="cs-btn cs-btn--secondary"
                 type="button"
                 onClick={() => setShowForm(true)}
               >
@@ -349,13 +354,10 @@ function HandoverSummaries({ doctorId }) {
             )}
           </div>
         ) : (
-          <div className="handover-record-list">
+          <div className="cs-stack">
             {filteredSummaries.map((summary) => (
-              <article
-                className="handover-record"
-                key={summary._id}
-              >
-                <div className="handover-record-avatar">
+              <article className="cs-list-card" key={summary._id}>
+                <div className="cs-avatar cs-avatar--md cs-avatar--blue">
                   {(summary.patientName || "NA")
                     .split(" ")
                     .map((part) => part[0])
@@ -364,15 +366,17 @@ function HandoverSummaries({ doctorId }) {
                     .toUpperCase()}
                 </div>
 
-                <div className="handover-record-info">
+                <div className="cs-list-card__body">
                   <h3>{summary.patientName}</h3>
                   <p>{summary.condition}</p>
-                  <span>{formatDate(summary.createdAt)}</span>
+                  <span className="cs-list-card__meta">
+                    {formatDate(summary.createdAt)}
+                  </span>
                 </div>
 
-                <div className="handover-record-actions">
+                <div className="cs-form-actions">
                   <button
-                    className="handover-secondary-button"
+                    className="cs-btn cs-btn--secondary cs-btn--sm"
                     type="button"
                     onClick={() => setSelectedSummary(summary)}
                   >
@@ -380,14 +384,12 @@ function HandoverSummaries({ doctorId }) {
                   </button>
 
                   <button
-                    className="handover-delete-button"
+                    className="cs-btn cs-btn--danger cs-btn--sm"
                     type="button"
                     disabled={deletingId === summary._id}
                     onClick={() => deleteSummary(summary._id)}
                   >
-                    {deletingId === summary._id
-                      ? "Deleting..."
-                      : "Delete"}
+                    {deletingId === summary._id ? "Deleting..." : "Delete"}
                   </button>
                 </div>
               </article>
@@ -396,59 +398,62 @@ function HandoverSummaries({ doctorId }) {
         )}
       </section>
 
-      {selectedSummary && (
-        <div
-          className="handover-modal-backdrop"
-          onClick={() => setSelectedSummary(null)}
-        >
-          <section
-            className="handover-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="handover-detail-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              className="handover-modal-close"
-              type="button"
-              onClick={() => setSelectedSummary(null)}
-              aria-label="Close summary"
-            >
-              ×
-            </button>
-
-            <p className="handover-eyebrow">HANDOVER DETAILS</p>
-
-            <h2 id="handover-detail-title">
-              {selectedSummary.patientName}
-            </h2>
-
-            <div className="handover-detail-row">
-              <strong>Current condition</strong>
-              <p>{selectedSummary.condition || "Not provided"}</p>
+      <Modal
+        open={Boolean(selectedSummary)}
+        onClose={() => setSelectedSummary(null)}
+        eyebrow="HANDOVER DETAILS"
+        title={selectedSummary?.patientName}
+        titleId="handover-detail-title"
+      >
+        {selectedSummary && (
+          <>
+            <div className="cs-detail-list">
+              <div className="cs-detail-row">
+                <span>Current condition</span>
+                <strong>{selectedSummary.condition || "Not provided"}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Treatment provided</span>
+                <strong>{selectedSummary.treatment || "Not provided"}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Follow-up instructions</span>
+                <strong>{selectedSummary.followUp || "Not provided"}</strong>
+              </div>
+              <div className="cs-detail-row">
+                <span>Additional notes</span>
+                <strong>{selectedSummary.notes || "None"}</strong>
+              </div>
             </div>
 
-            <div className="handover-detail-row">
-              <strong>Treatment provided</strong>
-              <p>{selectedSummary.treatment || "Not provided"}</p>
-            </div>
-
-            <div className="handover-detail-row">
-              <strong>Follow-up instructions</strong>
-              <p>{selectedSummary.followUp || "Not provided"}</p>
-            </div>
-
-            <div className="handover-detail-row">
-              <strong>Additional notes</strong>
-              <p>{selectedSummary.notes || "None"}</p>
-            </div>
-
-            <p className="handover-timestamp">
+            <p className="cs-demo-note" style={{ textAlign: "left" }}>
               Created: {formatDate(selectedSummary.createdAt)}
             </p>
-          </section>
-        </div>
-      )}
+
+            <div className="cs-modal__actions">
+              <button
+                type="button"
+                className="cs-btn cs-btn--primary"
+                onClick={() => setSelectedSummary(null)}
+              >
+                Close
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+
+      <ConfirmModal
+        open={Boolean(confirmDeleteId)}
+        onClose={() => {
+          if (!deletingId) setConfirmDeleteId(null);
+        }}
+        onConfirm={confirmDeleteSummary}
+        title="Delete Handover Summary"
+        message="Are you sure you want to permanently remove this clinical handover summary?"
+        confirmLabel="Delete Summary"
+        loading={Boolean(deletingId)}
+      />
     </div>
   );
 }

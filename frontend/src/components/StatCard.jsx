@@ -1,20 +1,24 @@
-
-function StatCard({ title, value, icon, color }) {
+export default function StatCard({
+  title,
+  value,
+  caption,
+  icon,
+  tone = "teal",
+}) {
   return (
-    <div className={`stat-card ${color}`}>
-      <div className="stat-card-info">
-        <p>{title}</p>
-        <h2>{value}</h2>
-        <span className="stat-card-caption">
-          CareSync Hospital Overview
-        </span>
+    <article className="cs-stat-card">
+      <div className="cs-stat-card__top">
+        <span className="cs-stat-card__label">{title}</span>
+        {icon && (
+          <div className={`cs-stat-icon cs-stat-icon--${tone}`} aria-hidden="true">
+            {icon}
+          </div>
+        )}
       </div>
 
-      <div className="stat-card-icon" aria-hidden="true">
-        {icon}
-      </div>
-    </div>
+      <div className="cs-stat-card__value">{value}</div>
+
+      {caption && <p className="cs-stat-card__caption">{caption}</p>}
+    </article>
   );
 }
-
-export default StatCard;

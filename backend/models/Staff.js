@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const staffSchema = new mongoose.Schema(
@@ -21,6 +20,19 @@ const staffSchema = new mongoose.Schema(
       trim: true,
     },
 
+    email: {
+      type: String,
+      default: "",
+      lowercase: true,
+      trim: true,
+    },
+
+    phone: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
     role: {
       type: String,
       required: true,
@@ -31,6 +43,13 @@ const staffSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+    },
+
+    departmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Department",
+      default: null,
+      index: true,
     },
 
     shift: {

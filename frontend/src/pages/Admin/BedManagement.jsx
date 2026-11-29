@@ -1,5 +1,17 @@
-
-import React, { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import StatCard from "../../components/StatCard";
+import DataTable from "../../components/DataTable";
+import AlertBox from "../../components/AlertBox";
+import ConfirmModal from "../../components/ConfirmModal";
+import {
+  ActivityIcon,
+  BedIcon,
+  CheckCircleIcon,
+  CloseIcon,
+  PlusIcon,
+  SearchIcon,
+} from "../../components/Icons";
 import {
   getBeds,
   addBed,
@@ -24,8 +36,10 @@ const BedManagement = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [confirmBed, setConfirmBed] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const fetchBeds = async () => {
+  const fetchBeds = useCallback(async () => {
     try {
       setLoading(true);
       const data = await getBeds();
@@ -36,10 +50,32 @@ const BedManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchBeds();
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const data = await getBeds();
+        if (!cancelled) {
+          setBeds(data);
+          setError("");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError("Unable to load beds: " + err.message);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleAdd = () => {
@@ -94,22 +130,26 @@ const BedManagement = () => {
     }
   };
 
-  const handleDelete = async (id, bedNumber) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete bed ${bedNumber}?`
-    );
+  const handleDelete = (id, bedNumber) => {
+    setConfirmBed({ id, bedNumber });
+  };
 
-    if (!confirmed) return;
-
+  const confirmDeleteBed = async () => {
+    if (!confirmBed) return;
+    setDeleting(true);
     setError("");
     setSuccess("");
 
     try {
-      await deleteBed(id);
+      await deleteBed(confirmBed.id);
+      setConfirmBed(null);
       setSuccess("Bed deleted successfully.");
       await fetchBeds();
     } catch (err) {
+      setConfirmBed(null);
       setError(err.message || "Unable to delete bed.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -120,20 +160,13 @@ const BedManagement = () => {
       bed.bedNumber.toLowerCase().includes(query) ||
       bed.ward.toLowerCase().includes(query);
 
-    const matchesFilter =
-      filter === "All" || bed.status === filter;
+    const matchesFilter = filter === "All" || bed.status === filter;
 
     return matchesSearch && matchesFilter;
   });
 
-  const available = beds.filter(
-    (bed) => bed.status === "Available"
-  ).length;
-
-  const occupied = beds.filter(
-    (bed) => bed.status === "Occupied"
-  ).length;
-
+  const available = beds.filter((bed) => bed.status === "Available").length;
+  const occupied = beds.filter((bed) => bed.status === "Occupied").length;
   const occupancyRate = beds.length
     ? Math.round((occupied / beds.length) * 100)
     : 0;
@@ -145,82 +178,140 @@ const BedManagement = () => {
     setError("");
   };
 
-  return (
-    <main className="bed-page">
-      <div className="bed-page-header">
-        <div>
-          <p className="bed-breadcrumb">
-            ADMINISTRATION / HOSPITAL RESOURCES
-          </p>
-          <h1>Bed Management</h1>
-          <p className="bed-subtitle">
-            Monitor bed availability and occupancy across hospital wards.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="bed-primary-button"
-          onClick={handleAdd}
+  const columns = [
+    {
+      key: "bedNumber",
+      label: "Bed Number",
+      render: (bed) => (
+        <strong style={{ color: "var(--cs-primary)" }}>{bed.bedNumber}</strong>
+      ),
+    },
+    { key: "ward", label: "Ward" },
+    {
+      key: "type",
+      label: "Bed Type",
+      render: (bed) => (
+        <span className="cs-badge cs-badge--neutral">{bed.type}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (bed) => (
+        <span
+          className={`cs-badge ${
+            bed.status === "Available"
+              ? "cs-badge--success"
+              : "cs-badge--warning"
+          }`}
         >
-          <span>+</span> Add New Bed
-        </button>
-      </div>
+          {bed.status}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      render: (bed) => (
+        <div className="cs-form-actions">
+          <button
+            type="button"
+            className="cs-btn cs-btn--soft cs-btn--sm"
+            onClick={() => handleEdit(bed)}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="cs-btn cs-btn--danger cs-btn--sm"
+            onClick={() => handleDelete(bed._id, bed.bedNumber)}
+          >
+            Delete
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="ADMINISTRATION · HOSPITAL RESOURCES"
+        title="Bed Management"
+        subtitle="Monitor bed availability and occupancy across hospital wards."
+        actions={
+          <button
+            type="button"
+            className="cs-btn cs-btn--primary"
+            onClick={handleAdd}
+          >
+            <PlusIcon size={16} />
+            <span>Add New Bed</span>
+          </button>
+        }
+      />
 
       {error && (
-        <div className="bed-message bed-error" role="alert">
-          <strong>Attention</strong>
-          <span>{error}</span>
-        </div>
+        <AlertBox
+          tone="danger"
+          title="Attention"
+          message={error}
+          onDismiss={() => setError("")}
+        />
       )}
 
       {success && (
-        <div className="bed-message bed-success" role="status">
-          <strong>Success</strong>
-          <span>{success}</span>
-        </div>
+        <AlertBox
+          tone="success"
+          title="Success"
+          message={success}
+          onDismiss={() => setSuccess("")}
+        />
       )}
 
-      <section className="bed-stats-grid">
-        <article className="bed-stat-card">
-          <div>
-            <p>Total Beds</p>
-            <h2>{beds.length}</h2>
-            <span>Registered hospital beds</span>
-          </div>
-          <div className="bed-stat-icon blue-icon">▤</div>
-        </article>
-
-        <article className="bed-stat-card">
-          <div>
-            <p>Available Beds</p>
-            <h2 className="available-number">{available}</h2>
-            <span>Ready for allocation</span>
-          </div>
-          <div className="bed-stat-icon green-icon">✓</div>
-        </article>
-
-        <article className="bed-stat-card">
-          <div>
-            <p>Occupied Beds</p>
-            <h2 className="occupied-number">{occupied}</h2>
-            <span>Currently occupied</span>
-          </div>
-          <div className="bed-stat-icon orange-icon">▣</div>
-        </article>
+      <section className="cs-stats-grid cs-stats-grid--3">
+        <StatCard
+          title="Total Beds"
+          value={beds.length}
+          caption="Registered hospital beds"
+          icon={<BedIcon size={19} />}
+          tone="blue"
+        />
+        <StatCard
+          title="Available Beds"
+          value={available}
+          caption="Ready for allocation"
+          icon={<CheckCircleIcon size={19} />}
+          tone="green"
+        />
+        <StatCard
+          title="Occupied Beds"
+          value={occupied}
+          caption="Currently occupied"
+          icon={<ActivityIcon size={19} />}
+          tone="amber"
+        />
       </section>
 
-      <section className="bed-occupancy-panel">
-        <div className="bed-occupancy-heading">
+      <section className="cs-panel">
+        <div className="cs-panel__header">
           <div>
             <h2>Bed Occupancy Overview</h2>
             <p>Current utilization of registered hospital beds</p>
           </div>
-          <strong>{occupancyRate}%</strong>
+          <strong
+            style={{
+              fontFamily: "var(--cs-font-display)",
+              fontSize: 22,
+              color: "var(--cs-primary)",
+            }}
+          >
+            {occupancyRate}%
+          </strong>
         </div>
 
         <div
-          className="bed-occupancy-track"
+          className="cs-progress-track"
           role="progressbar"
           aria-label="Bed occupancy"
           aria-valuenow={occupancyRate}
@@ -228,20 +319,28 @@ const BedManagement = () => {
           aria-valuemax={100}
         >
           <div
-            className="bed-occupancy-fill"
+            className="cs-progress-fill cs-progress-fill--warning"
             style={{ width: `${occupancyRate}%` }}
           />
         </div>
 
-        <div className="bed-occupancy-footer">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            marginTop: 8,
+            fontSize: 12,
+            color: "var(--cs-text-muted)",
+          }}
+        >
           <span>{occupied} occupied</span>
           <span>{available} available</span>
         </div>
       </section>
 
       {showForm && (
-        <section className="bed-form-panel">
-          <div className="bed-section-heading">
+        <section className="cs-panel">
+          <div className="cs-panel__header">
             <div>
               <h2>{editingId ? "Edit Bed Details" : "Register New Bed"}</h2>
               <p>
@@ -252,20 +351,21 @@ const BedManagement = () => {
             </div>
             <button
               type="button"
-              className="bed-close-button"
+              className="cs-icon-btn"
               onClick={closeForm}
               aria-label="Close form"
             >
-              ×
+              <CloseIcon size={16} />
             </button>
           </div>
 
-          <form onSubmit={handleSubmit}>
-            <div className="bed-form-grid">
-              <div className="bed-form-field">
+          <form className="cs-form" onSubmit={handleSubmit}>
+            <div className="cs-form-grid cs-form-grid--4">
+              <div className="cs-field">
                 <label htmlFor="bedNumber">Bed Number</label>
                 <input
                   id="bedNumber"
+                  className="cs-input"
                   name="bedNumber"
                   value={form.bedNumber}
                   onChange={handleChange}
@@ -274,10 +374,11 @@ const BedManagement = () => {
                 />
               </div>
 
-              <div className="bed-form-field">
+              <div className="cs-field">
                 <label htmlFor="ward">Ward</label>
                 <input
                   id="ward"
+                  className="cs-input"
                   name="ward"
                   value={form.ward}
                   onChange={handleChange}
@@ -286,10 +387,11 @@ const BedManagement = () => {
                 />
               </div>
 
-              <div className="bed-form-field">
+              <div className="cs-field">
                 <label htmlFor="type">Bed Type</label>
                 <select
                   id="type"
+                  className="cs-select"
                   name="type"
                   value={form.type}
                   onChange={handleChange}
@@ -301,10 +403,11 @@ const BedManagement = () => {
                 </select>
               </div>
 
-              <div className="bed-form-field">
+              <div className="cs-field">
                 <label htmlFor="status">Status</label>
                 <select
                   id="status"
+                  className="cs-select"
                   name="status"
                   value={form.status}
                   onChange={handleChange}
@@ -315,13 +418,13 @@ const BedManagement = () => {
               </div>
             </div>
 
-            <div className="bed-form-actions">
-              <button type="submit" className="bed-primary-button">
+            <div className="cs-form-actions">
+              <button type="submit" className="cs-btn cs-btn--primary">
                 {editingId ? "Update Bed" : "Save Bed"}
               </button>
               <button
                 type="button"
-                className="bed-secondary-button"
+                className="cs-btn cs-btn--secondary"
                 onClick={closeForm}
               >
                 Cancel
@@ -331,20 +434,20 @@ const BedManagement = () => {
         </section>
       )}
 
-      <section className="bed-directory-panel">
-        <div className="bed-section-heading">
+      <section className="cs-panel">
+        <div className="cs-panel__header">
           <div>
             <h2>Bed Directory</h2>
             <p>View and manage all registered hospital beds.</p>
           </div>
-          <span className="bed-record-count">
+          <span className="cs-badge cs-badge--primary">
             {filteredBeds.length} records
           </span>
         </div>
 
-        <div className="bed-toolbar">
-          <div className="bed-search-wrapper">
-            <span aria-hidden="true">⌕</span>
+        <div className="cs-toolbar">
+          <div className="cs-search-box">
+            <SearchIcon size={16} />
             <input
               type="search"
               placeholder="Search by bed number or ward..."
@@ -355,7 +458,7 @@ const BedManagement = () => {
           </div>
 
           <select
-            className="bed-filter"
+            className="cs-select cs-select--compact"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             aria-label="Filter beds by status"
@@ -366,84 +469,36 @@ const BedManagement = () => {
           </select>
         </div>
 
-        <div className="bed-table-wrapper">
-          <table className="bed-table">
-            <thead>
-              <tr>
-                <th>BED NUMBER</th>
-                <th>WARD</th>
-                <th>BED TYPE</th>
-                <th>STATUS</th>
-                <th>ACTIONS</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan="5" className="bed-empty-state">
-                    Loading beds...
-                  </td>
-                </tr>
-              )}
-
-              {!loading && filteredBeds.map((bed) => (
-                <tr key={bed._id}>
-                  <td className="bed-number-cell">{bed.bedNumber}</td>
-                  <td>{bed.ward}</td>
-                  <td>
-                    <span className="bed-type-label">{bed.type}</span>
-                  </td>
-                  <td>
-                    <span
-                      className={`bed-status ${
-                        bed.status === "Available"
-                          ? "status-available"
-                          : "status-occupied"
-                      }`}
-                    >
-                      <span />
-                      {bed.status}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="bed-row-actions">
-                      <button
-                        type="button"
-                        className="bed-edit-button"
-                        onClick={() => handleEdit(bed)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="bed-delete-button"
-                        onClick={() => handleDelete(bed._id, bed.bedNumber)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-
-              {!loading && filteredBeds.length === 0 && (
-                <tr>
-                  <td colSpan="5" className="bed-empty-state">
-                    <strong>No beds found</strong>
-                    <p>
-                      {search || filter !== "All"
-                        ? "Try changing your search or filter."
-                        : "Add a new bed to get started."}
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={filteredBeds}
+          loading={loading}
+          loadingText="Loading beds..."
+          emptyTitle="No beds found"
+          emptyMessage={
+            search || filter !== "All"
+              ? "Try changing your search or filter."
+              : "Add a new bed to get started."
+          }
+        />
       </section>
-    </main>
+
+      <ConfirmModal
+        open={Boolean(confirmBed)}
+        onClose={() => {
+          if (!deleting) setConfirmBed(null);
+        }}
+        onConfirm={confirmDeleteBed}
+        title="Delete Bed"
+        message={
+          confirmBed
+            ? `Are you sure you want to remove bed ${confirmBed.bedNumber} from hospital inventory?`
+            : ""
+        }
+        confirmLabel="Delete Bed"
+        loading={deleting}
+      />
+    </div>
   );
 };
 

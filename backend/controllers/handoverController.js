@@ -27,6 +27,9 @@ exports.createHandover = async (req, res) => {
 };
 
 exports.deleteHandover = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid handover ID." });
+  }
   const handover = await Handover.findOneAndDelete({ _id: req.params.id, doctorId: req.session.user.id });
   if (!handover) return res.status(404).json({ message: "Handover not found." });
   res.json({ message: "Handover deleted." });

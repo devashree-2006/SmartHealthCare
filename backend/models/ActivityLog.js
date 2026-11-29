@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const activityLogSchema = new mongoose.Schema(
@@ -12,7 +11,25 @@ const activityLogSchema = new mongoose.Schema(
     module: {
       type: String,
       required: true,
-      enum: ["Bed Management", "Staff Management"],
+      enum: [
+        "Admin Management",
+        "Doctor Management",
+        "Bottleneck Alerts",
+        "Bed Management",
+        "Staff Management",
+        "External Hospitals",
+        "Bed Availability",
+        "Hospital Referrals",
+        "Departments",
+        "Wards",
+        "Admissions",
+        "Bed Allocation",
+        "Medical Records",
+        "Prescriptions",
+        "Patient Management",
+        "Appointment Management",
+        "Emergency Support",
+      ],
     },
 
     description: {

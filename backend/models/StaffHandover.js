@@ -2,6 +2,18 @@ const mongoose = require("mongoose");
 
 const staffHandoverSchema = new mongoose.Schema(
   {
+    patientId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Patient",
+      default: null,
+      index: true,
+    },
+    staffId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Staff",
+      default: null,
+      index: true,
+    },
     patient: {
       type: String,
       required: true,

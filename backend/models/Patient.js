@@ -1,8 +1,15 @@
-
 const mongoose = require("mongoose");
 
 const patientSchema = new mongoose.Schema(
   {
+    patientCode: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      uppercase: true,
+    },
+
     fullName: {
       type: String,
       required: true,
@@ -20,16 +27,24 @@ const patientSchema = new mongoose.Schema(
     password: {
       type: String,
       required: true,
+      select: false,
     },
 
     phone: {
       type: String,
       default: "",
+      trim: true,
     },
 
     age: {
       type: Number,
       min: 0,
+    },
+
+    dateOfBirth: {
+      type: String,
+      default: "",
+      trim: true,
     },
 
     gender: {
@@ -41,16 +56,24 @@ const patientSchema = new mongoose.Schema(
     address: {
       type: String,
       default: "",
+      trim: true,
     },
 
     bloodGroup: {
       type: String,
       default: "",
+      trim: true,
     },
 
     medicalHistory: {
       type: String,
       default: "",
+    },
+
+    emergencyContact: {
+      name: { type: String, default: "", trim: true },
+      phone: { type: String, default: "", trim: true },
+      relationship: { type: String, default: "", trim: true },
     },
 
     role: {

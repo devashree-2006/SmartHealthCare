@@ -1,4 +1,6 @@
 
+import CareSyncLogo from "./CareSyncLogo";
+
 function Sidebar({ activeSection, setActiveSection }) {
   const menuItems = [
     { name: "Dashboard", icon: "dashboard" },
@@ -59,24 +61,7 @@ function Sidebar({ activeSection, setActiveSection }) {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="brand-icon">
-          <svg
-            viewBox="0 0 24 24"
-            width="25"
-            height="25"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </div>
-
-        <div>
-          <h2>CareSync</h2>
-          <p>Smart Healthcare</p>
-        </div>
+        <CareSyncLogo size="md" subtitle="Smart Healthcare" />
       </div>
 
       <p className="sidebar-label">ADMIN MENU</p>

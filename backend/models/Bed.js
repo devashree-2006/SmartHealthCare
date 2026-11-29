@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const bedSchema = new mongoose.Schema(
@@ -16,6 +15,27 @@ const bedSchema = new mongoose.Schema(
       trim: true,
     },
 
+    wardId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Ward",
+      default: null,
+      index: true,
+    },
+
+    departmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Department",
+      default: null,
+      index: true,
+    },
+
+    hospitalId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Hospital",
+      default: null,
+      index: true,
+    },
+
     type: {
       type: String,
       required: true,
@@ -24,8 +44,27 @@ const bedSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["Available", "Occupied"],
+      enum: ["Available", "Occupied", "Maintenance"],
       default: "Available",
+      index: true,
+    },
+
+    currentPatientId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Patient",
+      default: null,
+    },
+
+    currentAdmissionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Admission",
+      default: null,
+    },
+
+    notes: {
+      type: String,
+      default: "",
+      trim: true,
     },
   },
   {

@@ -1,189 +1,252 @@
+import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import AlertBox from "../../components/AlertBox";
+import {
+  AlertTriangleIcon,
+  PhoneIcon,
+  RefreshIcon,
+} from "../../components/Icons";
+import {
+  createEmergencyAlert,
+  getEmergencyAlerts,
+} from "../../services/careSyncApi";
 
-import React, { useState } from "react";
+const EMERGENCY_TYPES = [
+  "Chest Pain / Cardiac Distress",
+  "Breathing Difficulty",
+  "Severe Bleeding",
+  "Fall or Sudden Injury",
+  "Severe Allergic Reaction",
+  "Other Urgent Symptom",
+];
 
-function EmergencySupport() {
-  const [emergencyType, setEmergencyType] = useState("Medical emergency");
+const alertBadgeClass = (status) => {
+  if (status === "Resolved") return "cs-badge--success";
+  if (status === "Acknowledged") return "cs-badge--info";
+  return "cs-badge--danger";
+};
+
+export default function EmergencySupport() {
+  const [emergencyType, setEmergencyType] = useState(EMERGENCY_TYPES[0]);
   const [location, setLocation] = useState("");
   const [details, setDetails] = useState("");
-  const [review, setReview] = useState(false);
-  const [message, setMessage] = useState("");
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const handleReview = (event) => {
+  const loadAlerts = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const items = await getEmergencyAlerts();
+      setAlerts(Array.isArray(items) ? items : []);
+    } catch (err) {
+      setError(err.message || "Unable to load emergency alert history.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getEmergencyAlerts()
+      .then((items) => {
+        if (!cancelled) {
+          setAlerts(Array.isArray(items) ? items : []);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || "Unable to load emergency alert history.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    setMessage("");
+    setError("");
+    setSuccess("");
 
     if (!location.trim() || !details.trim()) {
-      setMessage("Please enter your location and describe the situation.");
+      setError("Current location and emergency details are required.");
       return;
     }
 
-    setReview(true);
-  };
-
-  const resetForm = () => {
-    setEmergencyType("Medical emergency");
-    setLocation("");
-    setDetails("");
-    setReview(false);
-    setMessage("");
+    setSubmitting(true);
+    try {
+      const created = await createEmergencyAlert({
+        emergencyType,
+        location: location.trim(),
+        details: details.trim(),
+      });
+      setAlerts((prev) => [created, ...prev]);
+      setLocation("");
+      setDetails("");
+      setSuccess(
+        "Emergency alert dispatched to the CareSync on-duty clinical and response team."
+      );
+    } catch (err) {
+      setError(err.message || "Unable to send emergency alert.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="patient-dashboard emergency-page">
-      <div className="dashboard-header">
-        <div>
-          <p className="eyebrow">PATIENT SAFETY</p>
-          <h1>Emergency Support</h1>
-          <p className="subtitle">
-            Find emergency guidance and prepare an assistance request.
-          </p>
-        </div>
-        <div className="patient-avatar">🚑</div>
-      </div>
-
-      <section className="emergency-alert-card">
-        <div className="emergency-alert-icon">!</div>
-        <div>
-          <h2>Need urgent medical help?</h2>
-          <p>
-            If someone is in immediate danger, contact local emergency
-            services or alert nearby hospital staff now.
-          </p>
-          <p className="emergency-disclaimer">
-            This demo cannot call emergency services or notify hospital staff.
-          </p>
-        </div>
-      </section>
-
-      <section className="emergency-contact-grid">
-        <article className="emergency-contact-card">
-          <span>🚨</span>
-          <h3>Emergency services</h3>
-          <p>In India, dial 112 for emergency assistance.</p>
-          <a className="emergency-call-button" href="tel:112">
-            Call 112
-          </a>
-          <small>Use only when appropriate. Calling may depend on your device.</small>
-        </article>
-
-        <article className="emergency-contact-card">
-          <span>🏥</span>
-          <h3>Inside the hospital</h3>
-          <p>Tell the nearest nurse, doctor, security guard, or reception staff.</p>
-          <div className="emergency-info-label">
-            Ask for immediate assistance
-          </div>
-        </article>
-      </section>
-
-      <section className="dashboard-section">
-        <div className="section-heading">
-          <div>
-            <h2>Prepare an assistance request</h2>
-            <p>Enter the details so they can be reviewed in this demo.</p>
-          </div>
-        </div>
-
-        <form className="emergency-form" onSubmit={handleReview}>
-          <label>
-            Type of emergency
-            <select
-              value={emergencyType}
-              onChange={(event) => setEmergencyType(event.target.value)}
+    <div className="cs-stack">
+      <PageHeader
+        eyebrow="PATIENT PORTAL · URGENT CARE"
+        title="Emergency Support"
+        subtitle="Dispatch an immediate alert to CareSync response staff or dial national emergency services."
+        actions={
+          <div className="cs-form-actions">
+            <button
+              type="button"
+              className="cs-btn cs-btn--secondary"
+              onClick={loadAlerts}
+              disabled={loading}
             >
-              <option>Medical emergency</option>
-              <option>Accident or injury</option>
-              <option>Breathing difficulty</option>
-              <option>Mobility assistance</option>
-              <option>Other urgent concern</option>
-            </select>
-          </label>
-
-          <label>
-            Your current location *
-            <input
-              type="text"
-              value={location}
-              onChange={(event) => setLocation(event.target.value)}
-              placeholder="e.g. Main building, Ground Floor, Room G-12"
-              maxLength={150}
-              required
-            />
-          </label>
-
-          <label>
-            Describe the situation *
-            <textarea
-              value={details}
-              onChange={(event) => setDetails(event.target.value)}
-              placeholder="Briefly describe what assistance is needed..."
-              rows={4}
-              maxLength={1000}
-              required
-            />
-          </label>
-
-          {message && (
-            <p className="feedback-error" role="alert">
-              {message}
-            </p>
-          )}
-
-          <button className="emergency-review-button" type="submit">
-            Review request
-          </button>
-        </form>
-      </section>
-
-      {review && (
-        <section className="emergency-review-card" aria-live="polite">
-          <p className="eyebrow">REVIEW YOUR DETAILS</p>
-          <h2>Assistance request summary</h2>
-
-          <div className="emergency-review-row">
-            <span>Emergency type</span>
-            <strong>{emergencyType}</strong>
+              <RefreshIcon size={16} />
+              <span>{loading ? "Refreshing..." : "Refresh"}</span>
+            </button>
+            <a href="tel:112" className="cs-btn cs-btn--danger">
+              <PhoneIcon size={16} />
+              <span>Call 112 Now</span>
+            </a>
           </div>
+        }
+      />
 
-          <div className="emergency-review-row">
-            <span>Location</span>
-            <strong>{location}</strong>
-          </div>
+      <AlertBox
+        tone="warning"
+        title="Life-Threatening Emergency Guidance"
+        message="If you are outside the hospital or experiencing unconsciousness, severe chest pain, or heavy bleeding, call 112 immediately alongside alerting CareSync staff."
+      />
 
-          <div className="emergency-review-description">
-            <span>Description</span>
-            <p>{details}</p>
-          </div>
-
-          <p className="emergency-demo-warning">
-            This is only a local preview. Your request has NOT been sent
-            to hospital staff or emergency services.
-          </p>
-
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={() => setReview(false)}
-          >
-            Edit details
-          </button>
-
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={resetForm}
-          >
-            Clear form
-          </button>
-        </section>
+      {error && (
+        <AlertBox tone="danger" message={error} onDismiss={() => setError("")} />
+      )}
+      {success && (
+        <AlertBox tone="success" message={success} onDismiss={() => setSuccess("")} />
       )}
 
-      <p className="demo-note">
-        Prototype only · No emergency alert is transmitted or stored.
-        Never wait for this page if urgent help is needed.
-      </p>
+      <div className="cs-grid-2">
+        <section className="cs-panel">
+          <div className="cs-panel__header">
+            <div>
+              <h2>Send CareSync Urgent Alert</h2>
+              <p>Notifies on-duty staff, doctors, and administrators in real time.</p>
+            </div>
+            <AlertTriangleIcon size={18} />
+          </div>
+
+          <form className="cs-form" onSubmit={handleSubmit}>
+            <div className="cs-field">
+              <label htmlFor="em-type">Emergency Type</label>
+              <select
+                id="em-type"
+                className="cs-select"
+                value={emergencyType}
+                onChange={(e) => setEmergencyType(e.target.value)}
+              >
+                {EMERGENCY_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="cs-field">
+              <label htmlFor="em-location">Current Location / Ward / Address *</label>
+              <input
+                id="em-location"
+                className="cs-input"
+                maxLength={150}
+                placeholder="e.g. Ground Floor Reception, Ward B-2, or Home Address"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="cs-field">
+              <label htmlFor="em-details">Situation & Symptoms *</label>
+              <textarea
+                id="em-details"
+                rows={4}
+                maxLength={1000}
+                className="cs-textarea"
+                placeholder="Describe symptoms, consciousness, or immediate help needed..."
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="cs-form-actions">
+              <button
+                type="submit"
+                className="cs-btn cs-btn--danger"
+                disabled={submitting}
+              >
+                {submitting ? "Dispatching Alert..." : "Dispatch Emergency Alert"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="cs-panel">
+          <div className="cs-panel__header">
+            <div>
+              <h2>Recent Emergency Alerts ({alerts.length})</h2>
+              <p>Live triage status updates from CareSync staff.</p>
+            </div>
+          </div>
+
+          {loading ? (
+            <p className="cs-muted">Loading emergency alerts...</p>
+          ) : alerts.length === 0 ? (
+            <div className="cs-empty-state">
+              <strong>No emergency alerts dispatched</strong>
+              <p>Submitted alerts and response acknowledgements will appear here.</p>
+            </div>
+          ) : (
+            <div className="cs-stack">
+              {alerts.map((alert) => (
+                <article key={alert._id} className="cs-list-card">
+                  <div className="cs-list-card__top">
+                    <div>
+                      <strong>{alert.emergencyType}</strong>
+                      <p className="cs-muted">
+                        {alert.location} · {new Date(alert.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                    <span className={`cs-badge ${alertBadgeClass(alert.status)}`}>
+                      {alert.status}
+                    </span>
+                  </div>
+                  <p>{alert.details}</p>
+                  {alert.handledBy && (
+                    <p className="cs-muted" style={{ marginTop: 6 }}>
+                      Handled by: <strong>{alert.handledBy}</strong>
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
-
-export default EmergencySupport;

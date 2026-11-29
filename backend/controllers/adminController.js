@@ -1,6 +1,12 @@
-
 const Bed = require("../models/Bed");
 const Staff = require("../models/Staff");
+const Patient = require("../models/Patient");
+const Doctor = require("../models/Doctor");
+const Appointment = require("../models/Appointment");
+const Admission = require("../models/Admission");
+const Department = require("../models/Department");
+const Hospital = require("../models/Hospital");
+const Referral = require("../models/Referral");
 const ManualAlert = require("../models/ManualAlert");
 
 // Get Admin Dashboard Statistics
@@ -13,6 +19,14 @@ const getDashboardStats = async (req, res) => {
       totalStaff,
       onDutyStaff,
       offDutyStaff,
+      totalPatients,
+      totalDoctors,
+      totalAppointments,
+      activeAdmissions,
+      totalDepartments,
+      totalHospitals,
+      totalReferrals,
+      pendingReferrals,
     ] = await Promise.all([
       Bed.countDocuments(),
       Bed.countDocuments({ status: "Available" }),
@@ -20,6 +34,14 @@ const getDashboardStats = async (req, res) => {
       Staff.countDocuments(),
       Staff.countDocuments({ status: "On Duty" }),
       Staff.countDocuments({ status: "Off Duty" }),
+      Patient.countDocuments(),
+      Doctor.countDocuments(),
+      Appointment.countDocuments(),
+      Admission.countDocuments({ status: "Admitted" }),
+      Department.countDocuments({ isActive: true }),
+      Hospital.countDocuments({ isActive: true }),
+      Referral.countDocuments(),
+      Referral.countDocuments({ status: "Pending" }),
     ]);
 
     res.status(200).json({
@@ -33,6 +55,18 @@ const getDashboardStats = async (req, res) => {
         onDuty: onDutyStaff,
         offDuty: offDutyStaff,
       },
+      patients: totalPatients,
+      doctors: totalDoctors,
+      appointments: totalAppointments,
+      admissions: {
+        active: activeAdmissions,
+      },
+      departments: totalDepartments,
+      hospitals: totalHospitals,
+      referrals: {
+        total: totalReferrals,
+        pending: pendingReferrals,
+      },
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -42,27 +76,22 @@ const getDashboardStats = async (req, res) => {
 // Generate automatic and manual bottleneck alerts
 const getBottleneckAlerts = async (req, res) => {
   try {
-    const [beds, totalStaff, onDutyStaff, manualAlerts] =
-      await Promise.all([
-        Bed.find(),
-        Staff.countDocuments(),
-        Staff.countDocuments({ status: "On Duty" }),
-        ManualAlert.find().sort({ createdAt: -1 }),
-      ]);
+    const [beds, totalStaff, onDutyStaff, manualAlerts] = await Promise.all([
+      Bed.find(),
+      Staff.countDocuments(),
+      Staff.countDocuments({ status: "On Duty" }),
+      ManualAlert.find().sort({ createdAt: -1 }),
+    ]);
 
     const alerts = [];
 
     // Check ICU occupancy
     const icuBeds = beds.filter((bed) => bed.type === "ICU");
-
     const occupiedICUBeds = icuBeds.filter(
       (bed) => bed.status === "Occupied"
     ).length;
 
-    if (
-      icuBeds.length > 0 &&
-      occupiedICUBeds / icuBeds.length >= 0.8
-    ) {
+    if (icuBeds.length > 0 && occupiedICUBeds / icuBeds.length >= 0.8) {
       alerts.push({
         id: "icu-occupancy",
         title: "High ICU Occupancy",
@@ -80,10 +109,7 @@ const getBottleneckAlerts = async (req, res) => {
       (bed) => bed.status === "Occupied"
     ).length;
 
-    if (
-      beds.length > 0 &&
-      occupiedBeds / beds.length >= 0.8
-    ) {
+    if (beds.length > 0 && occupiedBeds / beds.length >= 0.8) {
       alerts.push({
         id: "bed-occupancy",
         title: "High Bed Occupancy",
@@ -118,9 +144,7 @@ const getBottleneckAlerts = async (req, res) => {
       department: alert.department,
       severity: alert.severity,
       description: alert.description,
-      time: alert.createdAt
-        ? alert.createdAt.toISOString()
-        : "Manual",
+      time: alert.createdAt ? alert.createdAt.toISOString() : "Manual",
       status: alert.status,
       source: "Manual",
     }));

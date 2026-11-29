@@ -1,9 +1,9 @@
-@"
 node_modules/
 dist/
 .env
 .env.*
 !.env.example
+backups/
+docs/test-credentials.local.md
 coverage/
 .DS_Store
-"@ | Set-Content .gitignore

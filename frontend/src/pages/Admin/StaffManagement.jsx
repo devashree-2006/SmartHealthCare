@@ -1,5 +1,16 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import StatCard from "../../components/StatCard";
+import DataTable from "../../components/DataTable";
+import AlertBox from "../../components/AlertBox";
+import ConfirmModal from "../../components/ConfirmModal";
+import {
+  CheckCircleIcon,
+  ClockIcon,
+  PlusIcon,
+  SearchIcon,
+  UsersIcon,
+} from "../../components/Icons";
 import {
   getStaff,
   addStaff,
@@ -27,8 +38,10 @@ const StaffManagement = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [confirmStaff, setConfirmStaff] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const fetchStaff = async () => {
+  const fetchStaff = useCallback(async () => {
     try {
       setLoading(true);
       const data = await getStaff();
@@ -39,12 +52,32 @@ const StaffManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    // Loading remote records is an external synchronization effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchStaff();
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const data = await getStaff();
+        if (!cancelled) {
+          setStaff(data);
+          setError("");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError("Unable to load staff: " + err.message);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleAdd = () => {
@@ -102,22 +135,26 @@ const StaffManagement = () => {
     }
   };
 
-  const handleDelete = async (id, staffId) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete staff member ${staffId}?`
-    );
+  const handleDelete = (id, staffId) => {
+    setConfirmStaff({ id, staffId });
+  };
 
-    if (!confirmed) return;
-
+  const confirmDeleteStaff = async () => {
+    if (!confirmStaff) return;
+    setDeleting(true);
     setError("");
     setSuccess("");
 
     try {
-      await deleteStaff(id);
+      await deleteStaff(confirmStaff.id);
+      setConfirmStaff(null);
       setSuccess("Staff member deleted successfully.");
       await fetchStaff();
     } catch (err) {
+      setConfirmStaff(null);
       setError(err.message || "Unable to delete staff member.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -127,214 +164,136 @@ const StaffManagement = () => {
       person.staffId.toLowerCase().includes(search.toLowerCase()) ||
       person.department.toLowerCase().includes(search.toLowerCase());
 
-    const matchesRole =
-      roleFilter === "All" || person.role === roleFilter;
+    const matchesRole = roleFilter === "All" || person.role === roleFilter;
 
     return matchesSearch && matchesRole;
   });
 
-  const onDuty = staff.filter(
-    (person) => person.status === "On Duty"
-  ).length;
+  const onDuty = staff.filter((person) => person.status === "On Duty").length;
+  const offDuty = staff.filter((person) => person.status === "Off Duty").length;
 
-  const offDuty = staff.filter(
-    (person) => person.status === "Off Duty"
-  ).length;
-
-  const styles = {
-    page: {
-  padding: "55px 30px 30px",
-  background: "#f5f7fb",
-      minHeight: "100vh",
-      fontFamily: "Arial, sans-serif",
-      color: "#1e293b",
-      boxSizing: "border-box",
+  const columns = [
+    {
+      key: "staffId",
+      label: "Staff ID",
+      render: (person) => (
+        <strong style={{ color: "var(--cs-primary)" }}>{person.staffId}</strong>
+      ),
     },
-    heading: {
-      fontSize: "28px",
-      margin: "8px 0",
+    { key: "name", label: "Name" },
+    { key: "role", label: "Role" },
+    { key: "department", label: "Department" },
+    { key: "shift", label: "Shift" },
+    {
+      key: "status",
+      label: "Status",
+      render: (person) => (
+        <span
+          className={`cs-badge ${
+            person.status === "On Duty"
+              ? "cs-badge--success"
+              : "cs-badge--warning"
+          }`}
+        >
+          {person.status}
+        </span>
+      ),
     },
-    subtitle: {
-      color: "#64748b",
-      marginBottom: "25px",
+    {
+      key: "actions",
+      label: "Actions",
+      render: (person) => (
+        <div className="cs-form-actions">
+          <button
+            type="button"
+            className="cs-btn cs-btn--soft cs-btn--sm"
+            onClick={() => handleEdit(person)}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="cs-btn cs-btn--danger cs-btn--sm"
+            onClick={() => handleDelete(person._id, person.staffId)}
+          >
+            Delete
+          </button>
+        </div>
+      ),
     },
-    stats: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-      gap: "18px",
-      marginBottom: "25px",
-    },
-    card: {
-      background: "#ffffff",
-      padding: "22px",
-      borderRadius: "12px",
-      boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)",
-      border: "1px solid #e2e8f0",
-    },
-    label: {
-      color: "#64748b",
-      fontSize: "14px",
-    },
-    value: {
-      fontSize: "28px",
-      fontWeight: "bold",
-      marginTop: "10px",
-    },
-    toolbar: {
-      display: "flex",
-      gap: "12px",
-      flexWrap: "wrap",
-      marginBottom: "20px",
-    },
-    input: {
-      padding: "11px 13px",
-      border: "1px solid #cbd5e1",
-      borderRadius: "8px",
-      fontSize: "14px",
-      width: "100%",
-      boxSizing: "border-box",
-    },
-    select: {
-      padding: "11px 13px",
-      border: "1px solid #cbd5e1",
-      borderRadius: "8px",
-      background: "#ffffff",
-      fontSize: "14px",
-      minWidth: "150px",
-    },
-    tableWrapper: {
-      overflowX: "auto",
-    },
-    table: {
-      width: "100%",
-      borderCollapse: "collapse",
-      minWidth: "850px",
-    },
-    th: {
-      textAlign: "left",
-      padding: "14px",
-      background: "#f8fafc",
-      color: "#475569",
-      fontSize: "13px",
-      borderBottom: "1px solid #e2e8f0",
-    },
-    td: {
-      padding: "15px 14px",
-      borderBottom: "1px solid #e2e8f0",
-      fontSize: "14px",
-    },
-    badge: {
-      padding: "5px 10px",
-      borderRadius: "20px",
-      fontSize: "12px",
-      fontWeight: "bold",
-      display: "inline-block",
-    },
-    button: {
-      padding: "10px 15px",
-      border: "none",
-      borderRadius: "8px",
-      cursor: "pointer",
-      fontWeight: "bold",
-    },
-    primaryButton: {
-      background: "#3568d4",
-      color: "#ffffff",
-    },
-    editButton: {
-      background: "#e0eaff",
-      color: "#2454ad",
-      marginRight: "6px",
-    },
-    deleteButton: {
-      background: "#fee2e2",
-      color: "#b91c1c",
-    },
-    formGrid: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-      gap: "16px",
-      marginTop: "18px",
-    },
-    formLabel: {
-      display: "block",
-      fontSize: "13px",
-      fontWeight: "bold",
-      marginBottom: "7px",
-    },
-  };
+  ];
 
   return (
-    <main style={styles.page}>
-      <div style={{ color: "#64748b", fontSize: "12px", fontWeight: "bold" }}>
-        ADMINISTRATION / PEOPLE
-      </div>
-
-      <h1 style={styles.heading}>Staff Management</h1>
-
-      <p style={styles.subtitle}>
-        View staff information, departments, shifts, and duty status.
-      </p>
+    <div>
+      <PageHeader
+        eyebrow="ADMINISTRATION · PEOPLE"
+        title="Staff Management"
+        subtitle="View staff information, departments, shifts, and duty status."
+        actions={
+          <button
+            type="button"
+            className="cs-btn cs-btn--primary"
+            onClick={handleAdd}
+          >
+            <PlusIcon size={16} />
+            <span>Add Staff</span>
+          </button>
+        }
+      />
 
       {error && (
-        <p
-          role="alert"
-          style={{
-            color: "#b91c1c",
-            background: "#fee2e2",
-            padding: "12px",
-            borderRadius: "8px",
-          }}
-        >
-          {error}
-        </p>
+        <AlertBox
+          tone="danger"
+          message={error}
+          onDismiss={() => setError("")}
+        />
       )}
 
       {success && (
-        <p
-          role="status"
-          style={{
-            color: "#15803d",
-            background: "#dcfce7",
-            padding: "12px",
-            borderRadius: "8px",
-          }}
-        >
-          {success}
-        </p>
+        <AlertBox
+          tone="success"
+          message={success}
+          onDismiss={() => setSuccess("")}
+        />
       )}
 
-      <section style={styles.stats}>
-        <div style={styles.card}>
-          <div style={styles.label}>Total Staff Members</div>
-          <div style={styles.value}>{staff.length}</div>
-        </div>
-
-        <div style={styles.card}>
-          <div style={styles.label}>On Duty</div>
-          <div style={{ ...styles.value, color: "#16a34a" }}>
-            {onDuty}
-          </div>
-        </div>
-
-        <div style={styles.card}>
-          <div style={styles.label}>Off Duty</div>
-          <div style={{ ...styles.value, color: "#d97706" }}>
-            {offDuty}
-          </div>
-        </div>
+      <section className="cs-stats-grid cs-stats-grid--3">
+        <StatCard
+          title="Total Staff Members"
+          value={staff.length}
+          icon={<UsersIcon size={19} />}
+          tone="blue"
+        />
+        <StatCard
+          title="On Duty"
+          value={onDuty}
+          icon={<CheckCircleIcon size={19} />}
+          tone="green"
+        />
+        <StatCard
+          title="Off Duty"
+          value={offDuty}
+          icon={<ClockIcon size={19} />}
+          tone="amber"
+        />
       </section>
 
       {showForm && (
-        <section style={{ ...styles.card, marginBottom: "22px" }}>
-          <h2>{editingId ? "Edit Staff Member" : "Add New Staff Member"}</h2>
+        <section className="cs-panel">
+          <div className="cs-panel__header">
+            <div>
+              <h2>{editingId ? "Edit Staff Member" : "Add New Staff Member"}</h2>
+              <p>Configure staff role, department, shift, and sign-in credentials.</p>
+            </div>
+          </div>
 
-          <form onSubmit={handleSubmit}>
-            <div style={styles.formGrid}>
-              <div>
-                <label style={styles.formLabel}>Staff ID</label>
+          <form className="cs-form" onSubmit={handleSubmit}>
+            <div className="cs-form-grid">
+              <div className="cs-field">
+                <label htmlFor="staff-id-input">Staff ID</label>
                 <input
-                  style={styles.input}
+                  id="staff-id-input"
+                  className="cs-input"
                   name="staffId"
                   value={form.staffId}
                   onChange={handleChange}
@@ -343,10 +302,11 @@ const StaffManagement = () => {
                 />
               </div>
 
-              <div>
-                <label style={styles.formLabel}>Full Name</label>
+              <div className="cs-field">
+                <label htmlFor="staff-name-input">Full Name</label>
                 <input
-                  style={styles.input}
+                  id="staff-name-input"
+                  className="cs-input"
                   name="name"
                   value={form.name}
                   onChange={handleChange}
@@ -355,25 +315,33 @@ const StaffManagement = () => {
                 />
               </div>
 
-              <div>
-                <label style={styles.formLabel}>{editingId ? "New Password (optional)" : "Sign-in Password"}</label>
+              <div className="cs-field">
+                <label htmlFor="staff-pass-input">
+                  {editingId ? "New Password (optional)" : "Sign-in Password"}
+                </label>
                 <input
-                  style={styles.input}
+                  id="staff-pass-input"
+                  className="cs-input"
                   name="password"
                   type="password"
                   autoComplete="new-password"
                   value={form.password}
                   onChange={handleChange}
-                  placeholder={editingId ? "Leave blank to keep current password" : "At least 8 characters"}
+                  placeholder={
+                    editingId
+                      ? "Leave blank to keep current password"
+                      : "At least 8 characters"
+                  }
                   minLength={8}
                   required={!editingId}
                 />
               </div>
 
-              <div>
-                <label style={styles.formLabel}>Role</label>
+              <div className="cs-field">
+                <label htmlFor="staff-role-input">Role</label>
                 <select
-                  style={styles.input}
+                  id="staff-role-input"
+                  className="cs-select"
                   name="role"
                   value={form.role}
                   onChange={handleChange}
@@ -384,10 +352,11 @@ const StaffManagement = () => {
                 </select>
               </div>
 
-              <div>
-                <label style={styles.formLabel}>Department</label>
+              <div className="cs-field">
+                <label htmlFor="staff-dept-input">Department</label>
                 <input
-                  style={styles.input}
+                  id="staff-dept-input"
+                  className="cs-input"
                   name="department"
                   value={form.department}
                   onChange={handleChange}
@@ -396,10 +365,11 @@ const StaffManagement = () => {
                 />
               </div>
 
-              <div>
-                <label style={styles.formLabel}>Shift</label>
+              <div className="cs-field">
+                <label htmlFor="staff-shift-input">Shift</label>
                 <select
-                  style={styles.input}
+                  id="staff-shift-input"
+                  className="cs-select"
                   name="shift"
                   value={form.shift}
                   onChange={handleChange}
@@ -410,10 +380,11 @@ const StaffManagement = () => {
                 </select>
               </div>
 
-              <div>
-                <label style={styles.formLabel}>Duty Status</label>
+              <div className="cs-field">
+                <label htmlFor="staff-status-input">Duty Status</label>
                 <select
-                  style={styles.input}
+                  id="staff-status-input"
+                  className="cs-select"
                   name="status"
                   value={form.status}
                   onChange={handleChange}
@@ -424,21 +395,14 @@ const StaffManagement = () => {
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
-              <button
-                type="submit"
-                style={{ ...styles.button, ...styles.primaryButton }}
-              >
+            <div className="cs-form-actions">
+              <button type="submit" className="cs-btn cs-btn--primary">
                 {editingId ? "Update Staff" : "Save Staff"}
               </button>
 
               <button
                 type="button"
-                style={{
-                  ...styles.button,
-                  background: "#e2e8f0",
-                  color: "#172033",
-                }}
+                className="cs-btn cs-btn--secondary"
                 onClick={() => {
                   setShowForm(false);
                   setForm(initialForm);
@@ -452,39 +416,30 @@ const StaffManagement = () => {
         </section>
       )}
 
-      <section style={styles.card}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "12px",
-          }}
-        >
-          <h2 style={{ fontSize: "19px", marginTop: 0 }}>
-            Staff Directory
-          </h2>
-
-          <button
-            style={{ ...styles.button, ...styles.primaryButton }}
-            onClick={handleAdd}
-          >
-            + Add Staff
-          </button>
+      <section className="cs-panel">
+        <div className="cs-panel__header">
+          <div>
+            <h2>Staff Directory</h2>
+            <p>Active staff records registered in CareSync.</p>
+          </div>
+          <span className="cs-badge cs-badge--primary">
+            {filteredStaff.length} members
+          </span>
         </div>
 
-        <div style={styles.toolbar}>
-          <input
-            style={{ ...styles.input, flex: 1, minWidth: "180px" }}
-            type="search"
-            placeholder="Search by name, ID, or department..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+        <div className="cs-toolbar">
+          <div className="cs-search-box">
+            <SearchIcon size={16} />
+            <input
+              type="search"
+              placeholder="Search by name, ID, or department..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
 
           <select
-            style={styles.select}
+            className="cs-select cs-select--compact"
             value={roleFilter}
             onChange={(event) => setRoleFilter(event.target.value)}
             aria-label="Filter staff by role"
@@ -496,87 +451,36 @@ const StaffManagement = () => {
           </select>
         </div>
 
-        <div style={styles.tableWrapper}>
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}>Staff ID</th>
-                <th style={styles.th}>Name</th>
-                <th style={styles.th}>Role</th>
-                <th style={styles.th}>Department</th>
-                <th style={styles.th}>Shift</th>
-                <th style={styles.th}>Status</th>
-                <th style={styles.th}>Actions</th>
-              </tr>
-            </thead>
+        <DataTable
+          columns={columns}
+          rows={filteredStaff}
+          loading={loading}
+          loadingText="Loading staff..."
+          emptyTitle="No staff members found"
+          emptyMessage="Try adjusting your search or role filter."
+        />
 
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td style={styles.td} colSpan="7">
-                    Loading staff...
-                  </td>
-                </tr>
-              ) : filteredStaff.length > 0 ? (
-                filteredStaff.map((person) => (
-                  <tr key={person._id}>
-                    <td style={styles.td}>{person.staffId}</td>
-                    <td style={styles.td}>{person.name}</td>
-                    <td style={styles.td}>{person.role}</td>
-                    <td style={styles.td}>{person.department}</td>
-                    <td style={styles.td}>{person.shift}</td>
-                    <td style={styles.td}>
-                      <span
-                        style={{
-                          ...styles.badge,
-                          background:
-                            person.status === "On Duty"
-                              ? "#dcfce7"
-                              : "#fef3c7",
-                          color:
-                            person.status === "On Duty"
-                              ? "#166534"
-                              : "#92400e",
-                        }}
-                      >
-                        {person.status}
-                      </span>
-                    </td>
-                    <td style={styles.td}>
-                      <button
-                        style={{ ...styles.button, ...styles.editButton }}
-                        onClick={() => handleEdit(person)}
-                      >
-                        Edit
-                      </button>
-
-                      <button
-                        style={{ ...styles.button, ...styles.deleteButton }}
-                        onClick={() =>
-                          handleDelete(person._id, person.staffId)
-                        }
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td style={styles.td} colSpan="7">
-                    No staff members found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <p style={{ color: "#64748b", fontSize: "13px", marginTop: "18px" }}>
+        <p className="cs-demo-note" style={{ textAlign: "left" }}>
           Staff information is loaded from the hospital database.
         </p>
       </section>
-    </main>
+
+      <ConfirmModal
+        open={Boolean(confirmStaff)}
+        onClose={() => {
+          if (!deleting) setConfirmStaff(null);
+        }}
+        onConfirm={confirmDeleteStaff}
+        title="Delete Staff Account"
+        message={
+          confirmStaff
+            ? `Are you sure you want to delete staff member ${confirmStaff.staffId}?`
+            : ""
+        }
+        confirmLabel="Delete Staff"
+        loading={deleting}
+      />
+    </div>
   );
 };
 

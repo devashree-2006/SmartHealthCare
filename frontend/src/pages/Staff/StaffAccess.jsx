@@ -1,9 +1,12 @@
 import { useState } from "react";
+import AuthLayout from "../../components/AuthLayout";
+import AlertBox from "../../components/AlertBox";
 import { apiRequest } from "../../services/api";
 
 function StaffAccess({ onLogin, onBack }) {
   const [staffId, setStaffId] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -25,19 +28,65 @@ function StaffAccess({ onLogin, onBack }) {
   };
 
   return (
-    <main style={{ maxWidth: 420, margin: "10vh auto", padding: 28, fontFamily: "Arial, sans-serif", color: "#173b35", background: "white", borderRadius: 14, boxShadow: "0 8px 30px #173b3518" }}>
-      <button type="button" onClick={onBack}>← Back to portals</button>
-      <h1>Staff Portal</h1>
-      <p>Sign in with the credentials provided by your administrator.</p>
-      <form onSubmit={handleSubmit}>
-        <label htmlFor="staff-id">Staff ID</label>
-        <input id="staff-id" autoComplete="username" required value={staffId} onChange={(event) => setStaffId(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "6px 0 16px" }} />
-        <label htmlFor="staff-password">Password</label>
-        <input id="staff-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} style={{ display: "block", width: "100%", boxSizing: "border-box", padding: 12, margin: "6px 0 16px" }} />
-        {error && <p role="alert" style={{ color: "#b91c1c" }}>{error}</p>}
-        <button type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+    <AuthLayout
+      portalBadge="Staff Portal"
+      title="Staff Sign In"
+      subtitle="Sign in with the staff credentials provided by your hospital administrator."
+      onBack={onBack}
+      highlightTitle="Ward & Shift Operations"
+      highlightText="Manage daily duties, shift handovers, patient transfers, and attendance."
+      footer={
+        <span>Need credential assistance? Contact your CareSync Administrator.</span>
+      }
+    >
+      <form className="cs-form" onSubmit={handleSubmit}>
+        <div className="cs-field">
+          <label htmlFor="staff-id">Staff ID</label>
+          <input
+            id="staff-id"
+            className="cs-input"
+            autoComplete="username"
+            placeholder="e.g. STF-101"
+            required
+            value={staffId}
+            onChange={(event) => setStaffId(event.target.value)}
+          />
+        </div>
+
+        <div className="cs-field">
+          <label htmlFor="staff-password">Password</label>
+          <div className="cs-password-wrap">
+            <input
+              id="staff-password"
+              className="cs-input"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              placeholder="Enter password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button
+              type="button"
+              className="cs-password-toggle"
+              onClick={() => setShowPassword((prev) => !prev)}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+
+        {error && <AlertBox tone="danger" message={error} />}
+
+        <button
+          type="submit"
+          className="cs-btn cs-btn--primary cs-btn--full"
+          disabled={loading}
+        >
+          {loading ? "Signing in..." : "Sign in to Staff Portal"}
+        </button>
       </form>
-    </main>
+    </AuthLayout>
   );
 }
 

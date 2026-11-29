@@ -1,5 +1,16 @@
-
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import PageHeader from "../../components/PageHeader";
+import StatCard from "../../components/StatCard";
+import DataTable from "../../components/DataTable";
+import AlertBox from "../../components/AlertBox";
+import {
+  ArrowRightIcon,
+  CalendarIcon,
+  CheckCircleIcon,
+  ClipboardIcon,
+  ClockIcon,
+  SearchIcon,
+} from "../../components/Icons";
 
 export default function DoctorAppointments({
   appointments = [],
@@ -41,172 +52,184 @@ export default function DoctorAppointments({
     });
   }, [appointments, search, activeFilter]);
 
-  const getStatusClass = (status) =>
-    status === "Waiting" ? "waiting" : status.toLowerCase();
+  const getStatusTone = (status) => {
+    switch (status) {
+      case "Confirmed":
+        return "cs-badge--success";
+      case "Waiting":
+        return "cs-badge--warning";
+      case "Completed":
+        return "cs-badge--info";
+      case "Rejected":
+        return "cs-badge--danger";
+      default:
+        return "cs-badge--neutral";
+    }
+  };
 
-  const displayStatus = (status) =>
-    status === "Waiting" ? "Pending" : status;
+  const displayStatus = (status) => (status === "Waiting" ? "Pending" : status);
+
+  const columns = [
+    {
+      key: "name",
+      label: "Patient",
+      render: (appointment) => (
+        <div className="cs-entity-cell">
+          <span className={`cs-avatar cs-avatar--sm cs-avatar--${appointment.color}`}>
+            {appointment.initials}
+          </span>
+          <strong>{appointment.name}</strong>
+        </div>
+      ),
+    },
+    { key: "type", label: "Visit Type" },
+    { key: "time", label: "Time" },
+    {
+      key: "status",
+      label: "Status",
+      render: (appointment) => (
+        <span className={`cs-badge ${getStatusTone(appointment.status)}`}>
+          {displayStatus(appointment.status)}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      render: (appointment) => (
+        <div className="cs-form-actions">
+          {appointment.status === "Waiting" && (
+            <>
+              <button
+                type="button"
+                className="cs-btn cs-btn--success cs-btn--sm"
+                onClick={() => onStatusChange(appointment.id, "Confirmed")}
+              >
+                Accept
+              </button>
+
+              <button
+                type="button"
+                className="cs-btn cs-btn--danger cs-btn--sm"
+                onClick={() => onStatusChange(appointment.id, "Rejected")}
+              >
+                Reject
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="cs-btn cs-btn--secondary cs-btn--sm"
+            onClick={() => onSelect(appointment)}
+            aria-label={`View ${appointment.name}`}
+          >
+            <ArrowRightIcon size={14} />
+          </button>
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <div className="doctor-appointments">
-      <div className="appointment-page-heading">
-        <div>
-          <p className="eyebrow">DOCTOR WORKSPACE</p>
-          <h2>Appointment Management</h2>
-          <p>Review patient requests and manage your consultation schedule.</p>
-        </div>
+    <div>
+      <PageHeader
+        eyebrow="DOCTOR WORKSPACE · APPOINTMENTS"
+        title="Appointment Management"
+        subtitle="Review patient requests and manage your consultation schedule."
+        actions={
+          <span className="cs-badge cs-badge--primary">
+            {appointments.length} Total Appointments
+          </span>
+        }
+      />
 
-        <div className="appointment-total">
-          <span>{appointments.length}</span>
-          <small>Total appointments</small>
-        </div>
-      </div>
+      <section className="cs-stats-grid">
+        <StatCard
+          title="Total Appointments"
+          value={counts.All}
+          icon={<CalendarIcon size={19} />}
+          tone="blue"
+        />
+        <StatCard
+          title="Pending Requests"
+          value={counts.Pending}
+          icon={<ClockIcon size={19} />}
+          tone="amber"
+        />
+        <StatCard
+          title="Confirmed"
+          value={counts.Confirmed}
+          icon={<CheckCircleIcon size={19} />}
+          tone="green"
+        />
+        <StatCard
+          title="Completed"
+          value={counts.Completed}
+          icon={<ClipboardIcon size={19} />}
+          tone="purple"
+        />
+      </section>
 
-      <div className="appointment-stats">
-        <div className="appointment-stat-card">
-          <span className="appointment-stat-icon blue">▦</span>
-          <div><p>Total Appointments</p><h3>{counts.All}</h3></div>
-        </div>
-
-        <div className="appointment-stat-card">
-          <span className="appointment-stat-icon orange">◷</span>
-          <div><p>Pending Requests</p><h3>{counts.Pending}</h3></div>
-        </div>
-
-        <div className="appointment-stat-card">
-          <span className="appointment-stat-icon green">✓</span>
-          <div><p>Confirmed</p><h3>{counts.Confirmed}</h3></div>
-        </div>
-
-        <div className="appointment-stat-card">
-          <span className="appointment-stat-icon purple">▤</span>
-          <div><p>Completed</p><h3>{counts.Completed}</h3></div>
-        </div>
-      </div>
-
-      <section className="panel appointment-management-panel">
-        <div className="panel-heading">
+      <section className="cs-panel">
+        <div className="cs-panel__header">
           <div>
             <h2>Appointment Schedule</h2>
             <p>Manage and review your patient consultations.</p>
           </div>
-          <span className="table-count">
+          <span className="cs-badge cs-badge--neutral">
             {filteredAppointments.length} appointments
           </span>
         </div>
 
-        <input
-          className="search-input"
-          type="text"
-          placeholder="Search patient, visit type or status..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="cs-toolbar">
+          <div className="cs-search-box">
+            <SearchIcon size={16} />
+            <input
+              type="text"
+              placeholder="Search patient, visit type or status..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
 
-        <div className="appointment-filters">
-          {filters.map((filter) => (
-            <button
-              key={filter}
-              className={`appointment-filter ${
-                activeFilter === filter ? "active" : ""
-              }`}
-              onClick={() => setActiveFilter(filter)}
-            >
-              {filter}
-              <span>{counts[filter]}</span>
-            </button>
-          ))}
+          <div className="cs-filter-pills">
+            {filters.map((filter) => (
+              <button
+                key={filter}
+                type="button"
+                className={`cs-filter-pill ${
+                  activeFilter === filter ? "is-active" : ""
+                }`}
+                onClick={() => setActiveFilter(filter)}
+              >
+                <span>{filter}</span>
+                <span className="cs-filter-pill__count">{counts[filter]}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        {loading ? (
-          <p className="empty-message">Loading appointments from MongoDB...</p>
-        ) : error ? (
-          <p className="empty-message">{error}</p>
-        ) : filteredAppointments.length > 0 ? (
-          <div className="appointment-table-wrap">
-            <table className="appointment-table">
-              <thead>
-                <tr>
-                  <th>Patient</th>
-                  <th>Visit Type</th>
-                  <th>Time</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
+        {error && <AlertBox tone="danger" message={error} />}
 
-              <tbody>
-                {filteredAppointments.map((appointment) => (
-                  <tr key={appointment.id}>
-                    <td>
-                      <div className="patient-cell">
-                        <span className={`patient-avatar ${appointment.color}`}>
-                          {appointment.initials}
-                        </span>
-                        <strong>{appointment.name}</strong>
-                      </div>
-                    </td>
-
-                    <td>{appointment.type}</td>
-                    <td>{appointment.time}</td>
-
-                    <td>
-                      <span className={`status-badge ${getStatusClass(appointment.status)}`}>
-                        {displayStatus(appointment.status)}
-                      </span>
-                    </td>
-
-                    <td>
-                      <div className="appointment-actions">
-                        {appointment.status === "Waiting" && (
-                          <>
-                            <button
-                              className="appointment-accept"
-                              onClick={() => onStatusChange(appointment.id, "Confirmed")}
-                            >
-                              Accept
-                            </button>
-
-                            <button
-                              className="appointment-reject"
-                              onClick={() => onStatusChange(appointment.id, "Rejected")}
-                            >
-                              Reject
-                            </button>
-                          </>
-                        )}
-
-                        <button
-                          className="view-button"
-                          onClick={() => onSelect(appointment)}
-                          aria-label={`View ${appointment.name}`}
-                        >
-                          →
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty-state">
-            <div className="empty-state-icon">▦</div>
-            <h3>No appointments found</h3>
-            <p>
-              {appointments.length === 0
-                ? "No appointments have been booked for this doctor yet."
-                : "No appointments match your search or selected status."}
-            </p>
-          </div>
-        )}
+        <DataTable
+          columns={columns}
+          rows={filteredAppointments}
+          loading={loading}
+          loadingText="Loading appointments from MongoDB..."
+          emptyTitle="No appointments found"
+          emptyMessage={
+            appointments.length === 0
+              ? "No appointments have been booked for this doctor yet."
+              : "No appointments match your search or selected status."
+          }
+        />
       </section>
 
-      <p className="demo-note">
-  Appointment records are retrieved from MongoDB.
-  Status changes are saved to the database.
-</p>
+      <p className="cs-demo-note">
+        Appointment records are retrieved from MongoDB. Status changes are saved
+        to the database.
+      </p>
     </div>
   );
 }

@@ -26,7 +26,7 @@ const resources = {
       contactInformation: "Contact Information",
       emergencyContact: "Emergency Contact",
 
-      welcomeBack: "Welcome back, Aarav!",
+      welcomeBack: "Welcome back!",
       dashboardSubtitle: "Your healthcare information, all in one place.",
       yourHealthMatters: "YOUR HEALTH MATTERS",
       stayInformed: "Stay informed. Stay healthy.",

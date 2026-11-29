@@ -1,9 +1,12 @@
 import { useState } from "react";
+import AuthLayout from "../../components/AuthLayout";
+import AlertBox from "../../components/AlertBox";
 import { apiRequest } from "../../services/api";
 
 function AdminAccess({ onLogin, onBack }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -25,21 +28,66 @@ function AdminAccess({ onLogin, onBack }) {
   };
 
   return (
-    <main className="login-container">
-      <h1>Admin sign in</h1>
-      <p>Use the administrator account configured for this server.</p>
-      <form onSubmit={submit}>
-        <label htmlFor="admin-email">Email</label>
-        <input id="admin-email" type="email" autoComplete="username" value={email}
-          onChange={(event) => setEmail(event.target.value)} required />
-        <label htmlFor="admin-password">Password</label>
-        <input id="admin-password" type="password" autoComplete="current-password" value={password}
-          onChange={(event) => setPassword(event.target.value)} required />
-        {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+    <AuthLayout
+      portalBadge="Admin Portal"
+      title="Administrator Sign In"
+      subtitle="Use the administrator account configured for this CareSync hospital server."
+      onBack={onBack}
+      highlightTitle="Hospital Operations Control"
+      highlightText="Oversee bed capacity, staff rosters, bottleneck alerts, and audit activity."
+      footer={
+        <span>Authorized CareSync Administrators only.</span>
+      }
+    >
+      <form className="cs-form" onSubmit={submit}>
+        <div className="cs-field">
+          <label htmlFor="admin-email">Administrator Email</label>
+          <input
+            id="admin-email"
+            className="cs-input"
+            type="email"
+            autoComplete="username"
+            placeholder="admin@caresync.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </div>
+
+        <div className="cs-field">
+          <label htmlFor="admin-password">Password</label>
+          <div className="cs-password-wrap">
+            <input
+              id="admin-password"
+              className="cs-input"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              placeholder="Enter password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className="cs-password-toggle"
+              onClick={() => setShowPassword((prev) => !prev)}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+
+        {error && <AlertBox tone="danger" message={error} />}
+
+        <button
+          type="submit"
+          className="cs-btn cs-btn--primary cs-btn--full"
+          disabled={loading}
+        >
+          {loading ? "Signing in..." : "Sign in to Admin Portal"}
+        </button>
       </form>
-      <button type="button" onClick={onBack}>Back to portal selection</button>
-    </main>
+    </AuthLayout>
   );
 }
 

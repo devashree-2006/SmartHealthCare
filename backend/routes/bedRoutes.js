@@ -1,9 +1,6 @@
-
 const express = require("express");
 const router = express.Router();
 const requireRole = require("../middleware/authMiddleware");
-
-router.use(requireRole("admin"));
 
 const {
   getBeds,
@@ -12,14 +9,15 @@ const {
   deleteBed,
 } = require("../controllers/bedController");
 
-// Get all beds and add a new bed
-router.route("/")
-  .get(getBeds)
-  .post(addBed);
+// View internal beds (Admin, Staff, Doctor)
+router.get("/", requireRole("admin", "staff", "doctor"), getBeds);
 
-// Update and delete a bed by ID
-router.route("/:id")
-  .put(updateBed)
-  .delete(deleteBed);
+// Create/Delete physical beds (Admin only)
+router.post("/", requireRole("admin"), addBed);
+router.delete("/:id", requireRole("admin"), deleteBed);
+
+// Update bed details / status (Admin & Staff)
+router.put("/:id", requireRole("admin", "staff"), updateBed);
+router.patch("/:id/status", requireRole("admin", "staff"), updateBed);
 
 module.exports = router;

@@ -1,8 +1,13 @@
-
 const mongoose = require("mongoose");
 
 const staffTaskSchema = new mongoose.Schema(
   {
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Staff",
+      default: null,
+      index: true,
+    },
     title: {
       type: String,
       required: true,
@@ -26,6 +31,10 @@ const staffTaskSchema = new mongoose.Schema(
     due: {
       type: String,
       default: "",
+    },
+    createdBy: {
+      type: String,
+      default: "Administrator",
     },
   },
   { timestamps: true }
