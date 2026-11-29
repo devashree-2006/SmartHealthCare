@@ -32,6 +32,7 @@ const prescriptionRoutes = require("./routes/prescriptionRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const feedbackRoutes = require("./routes/feedbackRoutes");
 const emergencyAlertRoutes = require("./routes/emergencyAlertRoutes");
+const aiRoutes = require("./routes/aiRoutes");
 
 const targetDbName = getDbName();
 console.log("MongoDB URI loaded:", !!process.env.MONGO_URI);
@@ -122,6 +123,7 @@ app.use("/api/prescriptions", prescriptionRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/feedback", feedbackRoutes);
 app.use("/api/emergency-alerts", emergencyAlertRoutes);
+app.use("/api/ai", aiRoutes);
 
 // Health / root route
 app.get("/", (req, res) => {

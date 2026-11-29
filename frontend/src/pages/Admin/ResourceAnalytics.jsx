@@ -10,12 +10,18 @@ import {
   UsersIcon,
 } from "../../components/Icons";
 import { getAdminDashboardStats, getBeds, getStaff } from "../../services/adminApi";
+import {
+  getBedOccupancyForecast,
+  getWaitTimeEstimate,
+} from "../../services/careSyncApi";
 
 const ResourceAnalytics = () => {
   const [period, setPeriod] = useState("Today");
   const [beds, setBeds] = useState([]);
   const [staff, setStaff] = useState([]);
   const [platformStats, setPlatformStats] = useState(null);
+  const [bedForecast, setBedForecast] = useState(null);
+  const [waitEstimate, setWaitEstimate] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -24,15 +30,20 @@ const ResourceAnalytics = () => {
       setError("");
       setLoading(true);
 
-      const [bedData, staffData, statsData] = await Promise.all([
-        getBeds(),
-        getStaff(),
-        getAdminDashboardStats(),
-      ]);
+      const [bedData, staffData, statsData, forecastData, waitData] =
+        await Promise.all([
+          getBeds(),
+          getStaff(),
+          getAdminDashboardStats(),
+          getBedOccupancyForecast(7).catch(() => null),
+          getWaitTimeEstimate().catch(() => null),
+        ]);
 
       setBeds(bedData);
       setStaff(staffData);
       setPlatformStats(statsData);
+      setBedForecast(forecastData);
+      setWaitEstimate(waitData);
     } catch (err) {
       console.error("Unable to load resource analytics:", err);
       setError("Unable to load resource data. Please try again.");
@@ -45,15 +56,20 @@ const ResourceAnalytics = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const [bedData, staffData, statsData] = await Promise.all([
-          getBeds(),
-          getStaff(),
-          getAdminDashboardStats(),
-        ]);
+        const [bedData, staffData, statsData, forecastData, waitData] =
+          await Promise.all([
+            getBeds(),
+            getStaff(),
+            getAdminDashboardStats(),
+            getBedOccupancyForecast(7).catch(() => null),
+            getWaitTimeEstimate().catch(() => null),
+          ]);
         if (!cancelled) {
           setBeds(bedData);
           setStaff(staffData);
           setPlatformStats(statsData);
+          setBedForecast(forecastData);
+          setWaitEstimate(waitData);
         }
       } catch (err) {
         console.error("Unable to load resource analytics:", err);
@@ -328,6 +344,201 @@ const ResourceAnalytics = () => {
           appointment metrics reflect live CareSync database totals.
         </p>
       </section>
+
+      {bedForecast && (
+        <section className="cs-panel" style={{ marginTop: 22, marginBottom: 0 }}>
+          <div className="cs-panel__header">
+            <div>
+              <h2>Bed Occupancy Forecast (Next {bedForecast.horizonDays} Days)</h2>
+              <p>{bedForecast.modelType}</p>
+            </div>
+            <span
+              className={`cs-badge ${
+                bedForecast.sufficiency?.sufficient
+                  ? "cs-badge--success"
+                  : "cs-badge--warning"
+              }`}
+            >
+              {bedForecast.sufficiency?.sufficient
+                ? "Sufficient History"
+                : "Insufficient History · Heuristic Baseline"}
+            </span>
+          </div>
+
+          <AlertBox
+            tone={bedForecast.sufficiency?.sufficient ? "info" : "warning"}
+            title="Forecast Basis & Sufficiency"
+            message={bedForecast.basis}
+          />
+
+          <div className="cs-metric-tiles">
+            <div className="cs-metric-tile">
+              <span>Current Occupancy</span>
+              <strong>{bedForecast.summary?.currentOccupancyRatePct ?? 0}%</strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Projected Day +{bedForecast.horizonDays}</span>
+              <strong>{bedForecast.summary?.projectedEndOccupancyRatePct ?? 0}%</strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Recorded Discharges</span>
+              <strong>{bedForecast.historySummary?.dischargedCount ?? 0}</strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Avg Stay (ALOS)</span>
+              <strong>
+                {bedForecast.historySummary?.avgLengthOfStayDays !== null &&
+                bedForecast.historySummary?.avgLengthOfStayDays !== undefined
+                  ? `${bedForecast.historySummary.avgLengthOfStayDays}d`
+                  : "N/A"}
+              </strong>
+            </div>
+          </div>
+
+          <div className="cs-grid-2" style={{ marginTop: 14, marginBottom: 16 }}>
+            <div className="cs-table-wrap">
+              <table className="cs-table" style={{ minWidth: 360 }}>
+                <thead>
+                  <tr>
+                    <th>Bed Category</th>
+                    <th>Occupied</th>
+                    <th>Available</th>
+                    <th>Rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(bedForecast.current?.byCategory || []).map((cat) => (
+                    <tr key={cat.category}>
+                      <td><strong>{cat.category}</strong></td>
+                      <td>{cat.occupied} / {cat.total}</td>
+                      <td>{cat.available}</td>
+                      <td>
+                        <span className="cs-badge cs-badge--info">{cat.occupancyPct}%</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="cs-table-wrap">
+              <table className="cs-table" style={{ minWidth: 360 }}>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Est. Occupied</th>
+                    <th>Est. Free</th>
+                    <th>Scheduled Queue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(bedForecast.forecast || []).map((day) => (
+                    <tr key={day.date}>
+                      <td><strong>{day.label}</strong></td>
+                      <td>{day.projectedOccupiedBeds} ({day.projectedOccupancyPct}%)</td>
+                      <td>{day.projectedAvailableBeds}</td>
+                      <td>{day.scheduledAppointmentsOnDate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--cs-text-muted)" }}>
+            <strong>Forecast Limitations:</strong>
+            <ul style={{ margin: "4px 0 0 18px" }}>
+              {(bedForecast.limitations || []).map((note, idx) => (
+                <li key={idx}>{note}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {waitEstimate && (
+        <section className="cs-panel" style={{ marginTop: 22, marginBottom: 0 }}>
+          <div className="cs-panel__header">
+            <div>
+              <h2>Consultation Queue &amp; Estimated Waiting Time</h2>
+              <p>{waitEstimate.modelType}</p>
+            </div>
+            <span className="cs-badge cs-badge--primary">
+              {waitEstimate.summary?.totalOpenQueue ?? 0} Open Appointments
+            </span>
+          </div>
+
+          <AlertBox
+            tone={waitEstimate.sufficiency?.sufficient ? "info" : "warning"}
+            title="Queue Throughput Basis"
+            message={`${waitEstimate.sufficiency?.message || ""} ${waitEstimate.basis || ""}`}
+          />
+
+          <div className="cs-metric-tiles">
+            <div className="cs-metric-tile">
+              <span>Overall Est. Wait</span>
+              <strong>
+                {waitEstimate.summary?.totalOpenQueue > 0
+                  ? `${waitEstimate.summary.estimatedOverallWaitMinutes?.min}–${waitEstimate.summary.estimatedOverallWaitMinutes?.max} min`
+                  : "0 min"}
+              </strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Waiting Review</span>
+              <strong>{waitEstimate.summary?.waitingRequests ?? 0}</strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Confirmed Queue</span>
+              <strong>{waitEstimate.summary?.confirmedQueue ?? 0}</strong>
+            </div>
+            <div className="cs-metric-tile">
+              <span>Active Doctors</span>
+              <strong>{waitEstimate.summary?.activeDoctors ?? 0}</strong>
+            </div>
+          </div>
+
+          <div className="cs-table-wrap" style={{ marginTop: 14 }}>
+            <table className="cs-table">
+              <thead>
+                <tr>
+                  <th>Department</th>
+                  <th>Active Doctors</th>
+                  <th>Waiting / Confirmed</th>
+                  <th>Est. Wait Range</th>
+                  <th>Congestion</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(waitEstimate.byDepartment || []).map((dept) => (
+                  <tr key={dept.departmentCode}>
+                    <td><strong>{dept.departmentName}</strong></td>
+                    <td>{dept.activeDoctors}</td>
+                    <td>{dept.waitingRequests} waiting · {dept.confirmedQueue} confirmed</td>
+                    <td>
+                      {dept.estimatedWaitRangeMinutes
+                        ? `${dept.estimatedWaitRangeMinutes.min}–${dept.estimatedWaitRangeMinutes.max} min`
+                        : "Unassigned doctor pool"}
+                    </td>
+                    <td>
+                      <span
+                        className={`cs-badge ${
+                          dept.congestionLevel === "High"
+                            ? "cs-badge--danger"
+                            : dept.congestionLevel === "Moderate"
+                            ? "cs-badge--warning"
+                            : "cs-badge--success"
+                        }`}
+                      >
+                        {dept.congestionLevel}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

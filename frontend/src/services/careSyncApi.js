@@ -90,3 +90,11 @@ export const createEmergencyAlert = (data) =>
   request("/emergency-alerts", "POST", data);
 export const updateEmergencyAlertStatus = (id, status) =>
   request(`/emergency-alerts/${id}/status`, "PATCH", { status });
+
+// AI & Forecasting
+export const generateAiHandoverDraft = (data) =>
+  request("/ai/handover-draft", "POST", data);
+export const getAdminAiInsights = () => request("/ai/admin-insights", "POST");
+export const getBedOccupancyForecast = (days = 7) =>
+  request(`/ai/bed-forecast${buildQuery({ days })}`);
+export const getWaitTimeEstimate = () => request("/ai/wait-time-estimate");

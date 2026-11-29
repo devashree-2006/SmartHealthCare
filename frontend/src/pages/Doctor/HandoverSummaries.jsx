@@ -3,8 +3,9 @@ import PageHeader from "../../components/PageHeader";
 import AlertBox from "../../components/AlertBox";
 import Modal from "../../components/Modal";
 import ConfirmModal from "../../components/ConfirmModal";
-import { ClipboardIcon, PlusIcon, SearchIcon } from "../../components/Icons";
+import { ClipboardIcon, PlusIcon, SearchIcon, ShieldIcon } from "../../components/Icons";
 import { apiRequest } from "../../services/api";
+import { generateAiHandoverDraft, getDoctorPatients } from "../../services/careSyncApi";
 
 function HandoverSummaries({ doctorId }) {
   const [summaries, setSummaries] = useState([]);
@@ -18,8 +19,14 @@ function HandoverSummaries({ doctorId }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [patients, setPatients] = useState([]);
+  const [selectedPatientId, setSelectedPatientId] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiDraftMeta, setAiDraftMeta] = useState(null);
 
   const [form, setForm] = useState({
+    patientId: "",
     patientName: "",
     condition: "",
     treatment: "",
@@ -40,8 +47,12 @@ function HandoverSummaries({ doctorId }) {
       setError("");
 
       try {
-        const data = await apiRequest("/handovers");
+        const [data, patientData] = await Promise.all([
+          apiRequest("/handovers"),
+          getDoctorPatients().catch(() => []),
+        ]);
         setSummaries(data);
+        setPatients(Array.isArray(patientData) ? patientData : []);
       } catch (err) {
         setError(err.message || "Unable to connect to the server.");
       } finally {
@@ -76,13 +87,72 @@ function HandoverSummaries({ doctorId }) {
   }
 
   function resetForm() {
+    setSelectedPatientId("");
+    setAiDraftMeta(null);
+    setAiError("");
     setForm({
+      patientId: "",
       patientName: "",
       condition: "",
       treatment: "",
       followUp: "",
       notes: "",
     });
+  }
+
+  function handleSelectPatient(patientId) {
+    setSelectedPatientId(patientId);
+    setAiError("");
+    setAiDraftMeta(null);
+    const chosen = patients.find((p) => p._id === patientId);
+    setForm((prev) => ({
+      ...prev,
+      patientId: chosen ? chosen._id : "",
+      patientName: chosen ? chosen.fullName : prev.patientName,
+    }));
+  }
+
+  async function handleGenerateAiDraft() {
+    if (!selectedPatientId) {
+      setAiError("Select an assigned patient first to generate an AI handover draft.");
+      return;
+    }
+
+    setAiGenerating(true);
+    setAiError("");
+    try {
+      const res = await generateAiHandoverDraft({
+        patientId: selectedPatientId,
+        existingNotes: form.notes,
+      });
+
+      const obs = (res.draft?.importantObservations || []).join("; ");
+      const tasks = (res.draft?.pendingTasks || []).join("; ");
+      const formattedNotes = [
+        obs ? `Observations: ${obs}` : "",
+        tasks ? `Pending tasks: ${tasks}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      setForm((prev) => ({
+        ...prev,
+        patientId: selectedPatientId,
+        patientName: res.patientContext?.patientName || prev.patientName,
+        condition: res.draft?.condition || prev.condition,
+        treatment: res.draft?.ongoingTreatment || prev.treatment,
+        followUp: res.draft?.followUpSummary || prev.followUp,
+        notes: formattedNotes || prev.notes,
+      }));
+      setAiDraftMeta(res);
+    } catch (err) {
+      setAiError(
+        err.message ||
+          "Unable to generate AI handover draft. Continue using manual handover entry below."
+      );
+    } finally {
+      setAiGenerating(false);
+    }
   }
 
   async function saveSummary(event) {
@@ -215,9 +285,95 @@ function HandoverSummaries({ doctorId }) {
           <div className="cs-panel__header">
             <div>
               <h2>Create Handover Summary</h2>
-              <p>Document clinical status, treatment, and follow-up instructions.</p>
+              <p>Document clinical status manually or generate a Gemini AI draft to review and edit.</p>
+            </div>
+            <div className="cs-form-actions">
+              <select
+                aria-label="Select assigned patient for AI handover assist"
+                className="cs-select cs-select--compact"
+                value={selectedPatientId}
+                onChange={(e) => handleSelectPatient(e.target.value)}
+              >
+                <option value="">Select patient for AI draft...</option>
+                {patients.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.fullName} ({p.patientCode || "PAT"})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="cs-btn cs-btn--soft cs-btn--sm"
+                disabled={!selectedPatientId || aiGenerating}
+                onClick={handleGenerateAiDraft}
+              >
+                <ShieldIcon size={14} />
+                <span>{aiGenerating ? "Generating AI Draft..." : "Generate AI Draft"}</span>
+              </button>
             </div>
           </div>
+
+          {aiError && (
+            <AlertBox
+              tone="warning"
+              title="AI Handover Assist Unavailable"
+              message={aiError}
+              onDismiss={() => setAiError("")}
+            />
+          )}
+
+          {aiDraftMeta && (
+            <div
+              style={{
+                padding: "14px 16px",
+                marginBottom: 16,
+                borderRadius: "var(--cs-radius-md)",
+                background: "var(--cs-primary-subtle)",
+                border: "1px solid var(--cs-primary-border)",
+              }}
+            >
+              <div className="cs-list-card__top" style={{ marginBottom: 8 }}>
+                <div className="cs-form-actions" style={{ gap: 8 }}>
+                  <span className="cs-badge cs-badge--info">
+                    AI-Generated Draft · Review Required
+                  </span>
+                  <span className="cs-badge cs-badge--neutral">
+                    {aiDraftMeta.model}
+                  </span>
+                  {!aiDraftMeta.hasClinicalData && (
+                    <span className="cs-badge cs-badge--warning">
+                      Sparse Clinical Records
+                    </span>
+                  )}
+                </div>
+                <small className="cs-muted">
+                  Records: {aiDraftMeta.patientContext?.recordsCount ?? 0} · Active Rx:{" "}
+                  {aiDraftMeta.patientContext?.activePrescriptionsCount ?? 0}
+                </small>
+              </div>
+              <p style={{ fontSize: 12, color: "var(--cs-text-secondary)", marginBottom: 8 }}>
+                {aiDraftMeta.disclaimer}
+              </p>
+              <div className="cs-grid-2" style={{ marginBottom: 0, gap: 12 }}>
+                <div>
+                  <strong style={{ fontSize: 12 }}>Important Observations</strong>
+                  <ul style={{ margin: "6px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
+                    {(aiDraftMeta.draft?.importantObservations || []).map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <strong style={{ fontSize: 12 }}>Pending Tasks</strong>
+                  <ul style={{ margin: "6px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
+                    {(aiDraftMeta.draft?.pendingTasks || []).map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
 
           <form className="cs-form" onSubmit={saveSummary}>
             <div className="cs-form-grid">

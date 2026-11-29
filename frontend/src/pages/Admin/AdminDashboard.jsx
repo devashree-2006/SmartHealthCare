@@ -37,6 +37,10 @@ import {
   getAdminDashboardStats,
   getBottleneckAlerts,
 } from "../../services/adminApi";
+import {
+  getAdminAiInsights,
+  getBedOccupancyForecast,
+} from "../../services/careSyncApi";
 import { useNotifications } from "../../services/useNotifications";
 
 const initialStats = {
@@ -85,6 +89,10 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState("");
+  const [bedForecast, setBedForecast] = useState(null);
+  const [aiInsights, setAiInsights] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
   const { notifications, markRead } = useNotifications(true);
 
   const fetchDashboardData = useCallback(async () => {
@@ -92,9 +100,10 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
       setError("");
       setLoading(true);
 
-      const [statsData, alertsData] = await Promise.all([
+      const [statsData, alertsData, forecastData] = await Promise.all([
         getAdminDashboardStats(),
         getBottleneckAlerts(),
+        getBedOccupancyForecast(7).catch(() => null),
       ]);
 
       setDashboardStats({
@@ -123,6 +132,7 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
       });
 
       setAlerts(Array.isArray(alertsData) ? alertsData : []);
+      setBedForecast(forecastData);
       setLastUpdated(new Date().toLocaleTimeString("en-IN"));
     } catch (err) {
       console.error("Unable to load dashboard:", err);
@@ -132,13 +142,30 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
     }
   }, []);
 
+  const handleGenerateAiInsights = async () => {
+    setAiLoading(true);
+    setAiError("");
+    try {
+      const data = await getAdminAiInsights();
+      setAiInsights(data);
+    } catch (err) {
+      setAiError(
+        err.message ||
+          "Unable to generate AI operational insights. Live dashboard metrics remain active."
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const [statsData, alertsData] = await Promise.all([
+        const [statsData, alertsData, forecastData] = await Promise.all([
           getAdminDashboardStats(),
           getBottleneckAlerts(),
+          getBedOccupancyForecast(7).catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -169,6 +196,7 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
         });
 
         setAlerts(Array.isArray(alertsData) ? alertsData : []);
+        setBedForecast(forecastData);
         setLastUpdated(new Date().toLocaleTimeString("en-IN"));
       } catch (err) {
         console.error("Unable to load dashboard:", err);
@@ -724,6 +752,187 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
                   </div>
                 </div>
               </section>
+
+              <div className="cs-grid-2" style={{ marginTop: 22, marginBottom: 0 }}>
+                <section className="cs-panel" style={{ marginBottom: 0 }}>
+                  <div className="cs-panel__header">
+                    <div>
+                      <h2>AI Operational Insights</h2>
+                      <p>
+                        Anonymized aggregate analysis via Gemini — separated from verified KPIs.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="cs-btn cs-btn--primary cs-btn--sm"
+                      disabled={aiLoading}
+                      onClick={handleGenerateAiInsights}
+                    >
+                      <ShieldIcon size={14} />
+                      <span>
+                        {aiLoading
+                          ? "Analyzing..."
+                          : aiInsights
+                          ? "Refresh AI Insights"
+                          : "Generate AI Insights"}
+                      </span>
+                    </button>
+                  </div>
+
+                  {aiError && (
+                    <AlertBox
+                      tone="warning"
+                      title="AI Insights Unavailable"
+                      message={aiError}
+                      onDismiss={() => setAiError("")}
+                    />
+                  )}
+
+                  {!aiInsights ? (
+                    <div className="cs-empty-state">
+                      <h3>On-Demand AI Operational Analysis</h3>
+                      <p>
+                        Click &ldquo;Generate AI Insights&rdquo; to send anonymized hospital
+                        capacity and workload aggregates to Gemini for bottleneck highlights and
+                        practical suggestions.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="cs-stack" style={{ gap: 12 }}>
+                      <div className="cs-list-card__top">
+                        <span className="cs-badge cs-badge--info">
+                          AI-Generated Advisory · {aiInsights.model}
+                        </span>
+                        <span className="cs-muted">
+                          {new Date(aiInsights.generatedAt).toLocaleTimeString("en-IN")}
+                        </span>
+                      </div>
+
+                      <AlertBox tone="info" message={aiInsights.disclaimer} />
+
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: "var(--cs-radius-sm)",
+                          background: "var(--cs-surface-subtle)",
+                          border: "1px solid var(--cs-border)",
+                        }}
+                      >
+                        <strong style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
+                          Verified Snapshot Sent (Anonymized)
+                        </strong>
+                        <p className="cs-muted">
+                          Beds: {aiInsights.factsSnapshot?.occupiedBeds ?? occupiedBeds}/
+                          {aiInsights.factsSnapshot?.totalBeds ?? totalBeds} (
+                          {aiInsights.factsSnapshot?.occupancyRatePct ?? occupancyRate}%) · Active
+                          Admissions: {aiInsights.factsSnapshot?.activeAdmissions ?? 0} · On-Duty
+                          Staff: {aiInsights.factsSnapshot?.onDutyStaff ?? onDutyStaff}/
+                          {aiInsights.factsSnapshot?.totalStaff ?? totalStaff} · Open Appt Queue:{" "}
+                          {(aiInsights.factsSnapshot?.waitingAppointments ?? 0) +
+                            (aiInsights.factsSnapshot?.confirmedAppointments ?? 0)}
+                        </p>
+                      </div>
+
+                      <p style={{ fontSize: 13, lineHeight: 1.55 }}>
+                        {aiInsights.insights?.executiveSummary}
+                      </p>
+
+                      {aiInsights.insights?.resourceShortages?.length > 0 && (
+                        <div>
+                          <strong style={{ fontSize: 12 }}>Possible Resource Shortages</strong>
+                          <ul style={{ margin: "4px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
+                            {aiInsights.insights.resourceShortages.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {aiInsights.insights?.bottlenecks?.length > 0 && (
+                        <div>
+                          <strong style={{ fontSize: 12 }}>Workload &amp; Bottlenecks</strong>
+                          <ul style={{ margin: "4px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
+                            {aiInsights.insights.bottlenecks.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {aiInsights.insights?.recommendations?.length > 0 && (
+                        <div>
+                          <strong style={{ fontSize: 12 }}>AI Practical Suggestions</strong>
+                          <ul style={{ margin: "4px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
+                            {aiInsights.insights.recommendations.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="cs-panel" style={{ marginBottom: 0 }}>
+                  <div className="cs-panel__header">
+                    <div>
+                      <h2>Bed Occupancy Forecast</h2>
+                      <p>7-day capacity projection from CareSync records.</p>
+                    </div>
+                    <span
+                      className={`cs-badge ${
+                        bedForecast?.sufficiency?.sufficient
+                          ? "cs-badge--success"
+                          : "cs-badge--warning"
+                      }`}
+                    >
+                      {bedForecast?.sufficiency?.sufficient
+                        ? "Historical Trend"
+                        : "Heuristic Baseline (Non-ML)"}
+                    </span>
+                  </div>
+
+                  {!bedForecast ? (
+                    <p className="cs-muted">Forecast preview unavailable.</p>
+                  ) : (
+                    <div className="cs-stack" style={{ gap: 12 }}>
+                      <div className="cs-metric-tiles">
+                        <div className="cs-metric-tile">
+                          <span>Current Rate</span>
+                          <strong>{bedForecast.summary?.currentOccupancyRatePct ?? occupancyRate}%</strong>
+                        </div>
+                        <div className="cs-metric-tile">
+                          <span>Day +7 Est.</span>
+                          <strong>{bedForecast.summary?.projectedEndOccupancyRatePct ?? occupancyRate}%</strong>
+                        </div>
+                        <div className="cs-metric-tile">
+                          <span>Peak Est.</span>
+                          <strong>{bedForecast.summary?.peakProjectedOccupancyRatePct ?? occupancyRate}%</strong>
+                        </div>
+                      </div>
+
+                      <AlertBox
+                        tone={bedForecast.sufficiency?.sufficient ? "info" : "warning"}
+                        message={bedForecast.basis}
+                      />
+
+                      <p className="cs-muted">
+                        <strong>Model note:</strong> {bedForecast.modelType}.{" "}
+                        {bedForecast.limitations?.[0]}
+                      </p>
+
+                      <button
+                        type="button"
+                        className="cs-btn cs-btn--soft cs-btn--full"
+                        onClick={() => setActiveSection("Resource Analytics")}
+                      >
+                        <span>Open 7-Day Forecast &amp; Wait-Time Analytics</span>
+                        <ArrowRightIcon size={14} />
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </div>
             </>
           )}
         </>
