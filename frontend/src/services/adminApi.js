@@ -19,6 +19,13 @@ export const updateStaff = (id, data) => request(`/staff/${id}`, "PUT", data);
 export const deleteStaff = (id) => request(`/staff/${id}`, "DELETE");
 export const getActivityLogs = () => request("/activity-logs");
 
+// Staff Task Management
+export const getStaffTasks = (staffId) =>
+  request(`/staff-tasks${staffId ? `?staffId=${encodeURIComponent(staffId)}` : ""}`);
+export const createStaffTask = (data) => request("/staff-tasks", "POST", data);
+export const updateStaffTask = (id, data) => request(`/staff-tasks/${id}`, "PUT", data);
+export const deleteStaffTask = (id) => request(`/staff-tasks/${id}`, "DELETE");
+
 // Admin Account Management
 export const getAdminAccounts = () => request("/admin/accounts");
 export const createAdminAccount = (data) => request("/admin/accounts", "POST", data);

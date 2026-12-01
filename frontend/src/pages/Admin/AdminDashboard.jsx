@@ -23,6 +23,7 @@ import {
 
 import BedManagement from "./BedManagement";
 import StaffManagement from "./StaffManagement";
+import StaffTaskManagement from "./StaffTaskManagement";
 import DoctorManagement from "./DoctorManagement";
 import AdminAccountsView from "./AdminAccountsView";
 import ResourceAnalytics from "./ResourceAnalytics";
@@ -75,6 +76,7 @@ const adminMenuItems = [
     icon: TransferIcon,
   },
   { id: "Staff Management", label: "Staff Management", icon: UsersIcon },
+  { id: "Staff Tasks", label: "Staff Tasks", icon: ClipboardIcon },
   { id: "Doctor Management", label: "Doctor Management", icon: StethoscopeIcon },
   { id: "Admin Accounts", label: "Admin Accounts", icon: ShieldIcon },
   { id: "Resource Analytics", label: "Resource Analytics", icon: BarChartIcon },
@@ -274,6 +276,8 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
         return <BedAvailabilityReferralsView role="admin" initialTab="referrals" />;
       case "Staff Management":
         return <StaffManagement />;
+      case "Staff Tasks":
+        return <StaffTaskManagement />;
       case "Doctor Management":
         return <DoctorManagement />;
       case "Admin Accounts":
