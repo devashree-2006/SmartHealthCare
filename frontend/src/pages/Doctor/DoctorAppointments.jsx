@@ -217,10 +217,14 @@ export default function DoctorAppointments({
           rows={filteredAppointments}
           loading={loading}
           loadingText="Loading appointments from MongoDB..."
-          emptyTitle="No appointments found"
+          emptyTitle={
+            appointments.length === 0
+              ? "No appointments scheduled"
+              : "No matching appointments found"
+          }
           emptyMessage={
             appointments.length === 0
-              ? "No appointments have been booked for this doctor yet."
+              ? "Scheduled consultations will appear here."
               : "No appointments match your search or selected status."
           }
         />

@@ -174,11 +174,6 @@ export default function AppShell({
           </div>
 
           <div className="cs-sidebar__footer">
-            <span className="cs-online-status">
-              <span className="cs-online-dot" />
-              System Online
-            </span>
-
             {onLogout && (
               <button
                 type="button"
@@ -257,9 +252,7 @@ export default function AppShell({
 
                   <div className="cs-notif-list">
                     {notifications.length === 0 ? (
-                      <div className="cs-notif-empty">
-                        You are all caught up. No new notifications.
-                      </div>
+                      <div className="cs-notif-empty">No notifications yet.</div>
                     ) : (
                       notifications.map((item) => (
                         <div
@@ -392,10 +385,7 @@ export default function AppShell({
 
         <footer className="cs-footer">
           <span>© 2026 CareSync · Smart Healthcare Management Platform</span>
-          <span className="cs-online-status">
-            <span className="cs-online-dot" />
-            {portalName}
-          </span>
+          <span>{portalName}</span>
         </footer>
       </div>
 

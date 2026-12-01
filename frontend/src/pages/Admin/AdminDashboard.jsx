@@ -395,10 +395,9 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
                   <span className="cs-hero-banner__tag">
                     HOSPITAL COMMAND CENTER
                   </span>
-                  <h2>Monitor hospital capacity in real time.</h2>
+                  <h2>Hospital capacity and staffing</h2>
                   <p>
-                    Track bed occupancy, staff duty coverage, bottleneck alerts,
-                    and operational audit logs across CareSync.
+                    Review bed availability, staff coverage, and current operational alerts.
                   </p>
                   <button
                     type="button"
@@ -441,37 +440,6 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
                   value={totalStaff.toString()}
                   caption={`${onDutyStaff} currently on duty`}
                   icon={<UsersIcon size={19} />}
-                  tone="amber"
-                />
-              </section>
-
-              <section className="cs-stats-grid">
-                <StatCard
-                  title="Registered Patients"
-                  value={dashboardStats.patients.toString()}
-                  caption={`${dashboardStats.appointments} total appointments`}
-                  icon={<UsersIcon size={19} />}
-                  tone="teal"
-                />
-                <StatCard
-                  title="Medical Doctors"
-                  value={dashboardStats.doctors.toString()}
-                  caption={`${dashboardStats.departments} active departments`}
-                  icon={<StethoscopeIcon size={19} />}
-                  tone="blue"
-                />
-                <StatCard
-                  title="Active Admissions"
-                  value={dashboardStats.admissions.active.toString()}
-                  caption="Inpatient admissions"
-                  icon={<HeartPulseIcon size={19} />}
-                  tone="purple"
-                />
-                <StatCard
-                  title="Network Referrals"
-                  value={dashboardStats.referrals.total.toString()}
-                  caption={`${dashboardStats.referrals.pending} pending · ${dashboardStats.hospitals} hospitals`}
-                  icon={<TransferIcon size={19} />}
                   tone="amber"
                 />
               </section>
@@ -669,9 +637,9 @@ function AdminDashboard({ user, onLogout, onUserUpdate }) {
                       <div className="cs-empty-state__icon">
                         <CheckCircleIcon size={22} />
                       </div>
-                      <h3>No Current Alerts</h3>
+                      <h3>No active alerts</h3>
                       <p>
-                        There are currently no bottleneck alerts to display.
+                        No operational alerts need attention right now.
                       </p>
                     </div>
                   ) : (

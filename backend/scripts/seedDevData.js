@@ -21,6 +21,7 @@ const MedicalRecord = require("../models/MedicalRecord");
 const Prescription = require("../models/Prescription");
 const Notification = require("../models/Notification");
 const Referral = require("../models/Referral");
+const StaffTask = require("../models/StaffTask");
 
 function dateOffsetDays(days) {
   const d = new Date();
@@ -348,6 +349,36 @@ async function main() {
         });
       }
       staffList.push(member);
+    }
+
+    // 6b. Staff task assignments
+    const taskDefs = [
+      { staffId: "STF-101", title: "Complete morning ICU rounds", department: "Critical Care", priority: "High", status: "In Progress", due: "10:30 AM" },
+      { staffId: "STF-101", title: "Update patient care observations", department: "Critical Care", priority: "Medium", status: "Pending", due: "12:00 PM" },
+      { staffId: "STF-108", title: "Verify emergency ward equipment", department: "Critical Care", priority: "High", status: "Pending", due: "11:00 AM" },
+      { staffId: "STF-112", title: "Prepare admission documents", department: "General Medicine", priority: "Medium", status: "In Progress", due: "2:00 PM" },
+      { staffId: "STF-104", title: "Restock general ward supplies", department: "General Medicine", priority: "Low", status: "Pending", due: "4:30 PM" },
+    ];
+
+    for (const taskDef of taskDefs) {
+      const member = await Staff.findOne({ staffId: taskDef.staffId });
+      if (!member) continue;
+
+      const exists = await StaffTask.findOne({
+        assignedTo: member._id,
+        title: taskDef.title,
+      });
+      if (!exists) {
+        await StaffTask.create({
+          assignedTo: member._id,
+          title: taskDef.title,
+          department: taskDef.department,
+          priority: taskDef.priority,
+          status: taskDef.status,
+          due: taskDef.due,
+          createdBy: "Seed Administrator",
+        });
+      }
     }
 
     // 7. Wards (12 wards whose capacities sum to 100 beds)

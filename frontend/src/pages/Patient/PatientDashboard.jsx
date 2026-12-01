@@ -226,8 +226,8 @@ export default function PatientDashboard({ user }) {
             <p className="cs-muted">Loading appointments...</p>
           ) : appointments.length === 0 ? (
             <div className="cs-empty-state">
-              <strong>No appointments yet</strong>
-              <p>Book a consultation with a CareSync specialist to get started.</p>
+              <strong>No appointments scheduled</strong>
+              <p>Your scheduled appointments will appear here.</p>
               <button
                 type="button"
                 className="cs-btn cs-btn--primary cs-btn--sm"

@@ -204,10 +204,9 @@ function StaffDashboard({ onLogout, user }) {
               <section className="cs-hero-banner">
                 <div className="cs-hero-banner__copy">
                   <span className="cs-hero-banner__tag">SHIFT OPERATIONS</span>
-                  <h2>Keep ward workflows running smoothly.</h2>
+                  <h2>Tasks and shift operations</h2>
                   <p>
-                    Monitor assigned tasks, manage shift handovers, coordinate
-                    patient transfers, and track attendance in one place.
+                    Check assigned duties, handovers, patient transfers, and attendance.
                   </p>
                   <button
                     type="button"

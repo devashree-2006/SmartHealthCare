@@ -615,10 +615,9 @@ export default function DoctorDashboard({ user, onLogout }) {
                   <span className="cs-hero-banner__tag">
                     YOUR DAILY OVERVIEW
                   </span>
-                  <h2>Better care starts with you.</h2>
+                  <h2>Today&apos;s clinical workload</h2>
                   <p>
-                    Stay organized, review your consultations, and keep your
-                    patients&apos; care on track across CareSync.
+                    Review upcoming consultations and respond to appointment requests.
                   </p>
                   <button
                     type="button"

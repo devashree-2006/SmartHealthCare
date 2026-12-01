@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const StaffTask = require("../models/StaffTask");
 const Staff = require("../models/Staff");
+const Notification = require("../models/Notification");
 
 // Get staff tasks (isolated to logged-in staff member; admin sees all or filtered by staffId)
 const getStaffTasks = async (req, res) => {
@@ -54,6 +55,18 @@ const addStaffTask = async (req, res) => {
       createdBy: role === "admin" ? "Administrator" : "Hospital Staff",
     });
 
+    if (targetStaffId) {
+      await Notification.create({
+        title: "New task assigned",
+        message: `${title.trim()}${due?.trim() ? ` - Due: ${due.trim()}` : ""}`,
+        type: "info",
+        targetRole: "staff",
+        recipientId: targetStaffId,
+        recipientModel: "Staff",
+        link: "/staff/tasks",
+      });
+    }
+
     res.status(201).json(task);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -86,6 +99,16 @@ const updateStaffTask = async (req, res) => {
       return res.status(400).json({ message: "No valid task updates provided." });
     }
 
+    if (updates.assignedTo !== undefined) {
+      if (!mongoose.isValidObjectId(updates.assignedTo)) {
+        return res.status(400).json({ message: "Invalid assignedTo staff ID." });
+      }
+      const staffExists = await Staff.exists({ _id: updates.assignedTo });
+      if (!staffExists) {
+        return res.status(404).json({ message: "Assigned staff member not found." });
+      }
+    }
+
     const filter =
       role === "staff"
         ? { _id: req.params.id, assignedTo: id }
@@ -98,6 +121,18 @@ const updateStaffTask = async (req, res) => {
 
     if (!task) {
       return res.status(404).json({ message: "Staff task not found" });
+    }
+
+    if (role === "admin" && updates.assignedTo) {
+      await Notification.create({
+        title: "Task reassigned",
+        message: `${task.title}${task.due ? ` - Due: ${task.due}` : ""}`,
+        type: "info",
+        targetRole: "staff",
+        recipientId: task.assignedTo,
+        recipientModel: "Staff",
+        link: "/staff/tasks",
+      });
     }
 
     res.status(200).json(task);
