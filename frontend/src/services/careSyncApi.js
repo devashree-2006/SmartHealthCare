@@ -91,6 +91,10 @@ export const createEmergencyAlert = (data) =>
 export const updateEmergencyAlertStatus = (id, status) =>
   request(`/emergency-alerts/${id}/status`, "PATCH", { status });
 
+// Handover Sharing
+export const shareHandoverSummary = (id, data) =>
+  request(`/handovers/${id}/share`, "PATCH", data);
+
 // AI & Forecasting
 export const generateAiHandoverDraft = (data) =>
   request("/ai/handover-draft", "POST", data);

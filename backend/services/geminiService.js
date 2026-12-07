@@ -80,50 +80,63 @@ async function generateStructuredJson({
     model
   )}:generateContent`;
 
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+  const requestBody = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: systemInstruction }],
+    },
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: userPrompt }],
       },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
+    ],
+    generationConfig: {
+      temperature,
+      maxOutputTokens,
+      responseMimeType: "application/json",
+    },
+  });
+
+  let response;
+  let responseText = "";
+  const maxAttempts = 2;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: userPrompt }],
-          },
-        ],
-        generationConfig: {
-          temperature,
-          maxOutputTokens,
-          responseMimeType: "application/json",
-        },
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    if (
-      err?.name === "TimeoutError" ||
-      err?.name === "AbortError" ||
-      /timeout|aborted/i.test(err?.message || "")
-    ) {
+        body: requestBody,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      if (
+        err?.name === "TimeoutError" ||
+        err?.name === "AbortError" ||
+        /timeout|aborted/i.test(err?.message || "")
+      ) {
+        throw new GeminiServiceError(
+          "AI service request timed out. Please retry or continue manually.",
+          { statusCode: 504, code: "AI_TIMEOUT" }
+        );
+      }
       throw new GeminiServiceError(
-        "AI service request timed out. Please retry or continue manually.",
-        { statusCode: 504, code: "AI_TIMEOUT" }
+        "Unable to reach Gemini AI service. Please verify network connectivity or continue manually.",
+        { statusCode: 502, code: "AI_NETWORK_ERROR" }
       );
     }
-    throw new GeminiServiceError(
-      "Unable to reach Gemini AI service. Please verify network connectivity or continue manually.",
-      { statusCode: 502, code: "AI_NETWORK_ERROR" }
-    );
+
+    responseText = await response.text();
+    if (response.status === 503 && attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      continue;
+    }
+    break;
   }
 
-  const responseText = await response.text();
   let parsedBody = null;
   try {
     parsedBody = responseText ? JSON.parse(responseText) : null;

@@ -63,7 +63,10 @@ exports.generateHandoverDraft = async (req, res) => {
         Admission.exists({ patientId, attendingDoctorId: actorId }),
         MedicalRecord.exists({ patientId, doctorId: actorId }),
         Prescription.exists({ patientId, doctorId: actorId }),
-        Handover.exists({ patientId, doctorId: actorId }),
+        Handover.exists({
+          patientId,
+          $or: [{ doctorId: actorId }, { "sharedWith.doctorId": actorId }],
+        }),
       ]);
       if (!hasAppt && !hasAdm && !hasRecord && !hasRx && !hasHandover) {
         return res.status(403).json({

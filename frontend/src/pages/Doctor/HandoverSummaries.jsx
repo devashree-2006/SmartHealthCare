@@ -3,13 +3,37 @@ import PageHeader from "../../components/PageHeader";
 import AlertBox from "../../components/AlertBox";
 import Modal from "../../components/Modal";
 import ConfirmModal from "../../components/ConfirmModal";
-import { ClipboardIcon, PlusIcon, SearchIcon, ShieldIcon } from "../../components/Icons";
+import {
+  ClipboardIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  UsersIcon,
+} from "../../components/Icons";
 import { apiRequest } from "../../services/api";
-import { generateAiHandoverDraft, getDoctorPatients } from "../../services/careSyncApi";
+import {
+  generateAiHandoverDraft,
+  getDoctorDirectory,
+  getDoctorPatients,
+  shareHandoverSummary,
+} from "../../services/careSyncApi";
+
+function getRefId(ref) {
+  if (!ref) return "";
+  return typeof ref === "object" ? ref._id || "" : String(ref);
+}
+
+function formatDoctorLabel(doc) {
+  if (!doc || typeof doc !== "object") return "CareSync Doctor";
+  const prefixName = doc.name?.startsWith("Dr.") ? doc.name : `Dr. ${doc.name || "Doctor"}`;
+  const detail = doc.specialization || doc.departmentId?.name || doc.doctorCode;
+  return detail ? `${prefixName} (${detail})` : prefixName;
+}
 
 function HandoverSummaries({ doctorId }) {
   const [summaries, setSummaries] = useState([]);
   const [search, setSearch] = useState("");
+  const [viewScope, setViewScope] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [selectedSummary, setSelectedSummary] = useState(null);
 
@@ -20,10 +44,20 @@ function HandoverSummaries({ doctorId }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [patients, setPatients] = useState([]);
+  const [peerDoctors, setPeerDoctors] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiDraftMeta, setAiDraftMeta] = useState(null);
+  const [createShareDoctorIds, setCreateShareDoctorIds] = useState([]);
+  const [createShareNote, setCreateShareNote] = useState("");
+
+  const [shareTargetSummary, setShareTargetSummary] = useState(null);
+  const [shareDoctorIds, setShareDoctorIds] = useState([]);
+  const [shareNote, setShareNote] = useState("");
+  const [shareDoctorSearch, setShareDoctorSearch] = useState("");
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState("");
 
   const [form, setForm] = useState({
     patientId: "",
@@ -47,12 +81,20 @@ function HandoverSummaries({ doctorId }) {
       setError("");
 
       try {
-        const [data, patientData] = await Promise.all([
+        const [data, patientData, directoryData] = await Promise.all([
           apiRequest("/handovers"),
           getDoctorPatients().catch(() => []),
+          getDoctorDirectory().catch(() => []),
         ]);
-        setSummaries(data);
+        setSummaries(Array.isArray(data) ? data : []);
         setPatients(Array.isArray(patientData) ? patientData : []);
+        setPeerDoctors(
+          Array.isArray(directoryData)
+            ? directoryData.filter(
+                (doc) => doc?._id !== doctorId && doc?.isActive !== false
+              )
+            : []
+        );
       } catch (err) {
         setError(err.message || "Unable to connect to the server.");
       } finally {
@@ -63,19 +105,55 @@ function HandoverSummaries({ doctorId }) {
     fetchHandovers();
   }, [doctorId, validDoctorId]);
 
+  const scopeCounts = useMemo(() => {
+    let mine = 0;
+    let shared = 0;
+    for (const summary of summaries) {
+      if (getRefId(summary.doctorId) === doctorId) {
+        mine += 1;
+      } else {
+        shared += 1;
+      }
+    }
+    return { all: summaries.length, mine, shared };
+  }, [summaries, doctorId]);
+
   const filteredSummaries = useMemo(() => {
     const term = search.toLowerCase().trim();
 
-    return summaries.filter((summary) =>
-      [
+    return summaries.filter((summary) => {
+      const owned = getRefId(summary.doctorId) === doctorId;
+      if (viewScope === "mine" && !owned) return false;
+      if (viewScope === "shared" && owned) return false;
+
+      if (!term) return true;
+
+      const sharedDoctorText = (summary.sharedWith || [])
+        .map((item) => item?.doctorId?.name || "")
+        .join(" ");
+
+      return [
         summary.patientName,
         summary.condition,
         summary.treatment,
         summary.followUp,
         summary.notes,
-      ].some((value) => (value || "").toLowerCase().includes(term))
+        summary.doctorId?.name,
+        summary.doctorId?.specialization,
+        sharedDoctorText,
+      ].some((value) => (value || "").toLowerCase().includes(term));
+    });
+  }, [summaries, search, viewScope, doctorId]);
+
+  const filteredModalDoctors = useMemo(() => {
+    const term = shareDoctorSearch.toLowerCase().trim();
+    if (!term) return peerDoctors;
+    return peerDoctors.filter((doc) =>
+      [doc.name, doc.specialization, doc.doctorCode, doc.departmentId?.name].some(
+        (value) => (value || "").toLowerCase().includes(term)
+      )
     );
-  }, [summaries, search]);
+  }, [peerDoctors, shareDoctorSearch]);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -90,6 +168,8 @@ function HandoverSummaries({ doctorId }) {
     setSelectedPatientId("");
     setAiDraftMeta(null);
     setAiError("");
+    setCreateShareDoctorIds([]);
+    setCreateShareNote("");
     setForm({
       patientId: "",
       patientName: "",
@@ -98,6 +178,61 @@ function HandoverSummaries({ doctorId }) {
       followUp: "",
       notes: "",
     });
+  }
+
+  function toggleDoctorId(setter, id) {
+    setter((previous) =>
+      previous.includes(id)
+        ? previous.filter((item) => item !== id)
+        : [...previous, id]
+    );
+  }
+
+  function openShareModal(summary) {
+    const existingIds = (summary.sharedWith || [])
+      .map((entry) => getRefId(entry?.doctorId))
+      .filter(Boolean);
+    const existingNote =
+      (summary.sharedWith || []).find((entry) => entry?.note)?.note || "";
+    setShareTargetSummary(summary);
+    setShareDoctorIds(existingIds);
+    setShareNote(existingNote);
+    setShareDoctorSearch("");
+    setShareError("");
+  }
+
+  async function saveShareSettings(event) {
+    event.preventDefault();
+    if (!shareTargetSummary?._id) return;
+
+    setSharing(true);
+    setShareError("");
+    setError("");
+    setMessage("");
+
+    try {
+      const res = await shareHandoverSummary(shareTargetSummary._id, {
+        doctorIds: shareDoctorIds,
+        shareNote,
+      });
+
+      const updated = res.handover;
+      if (updated?._id) {
+        setSummaries((previous) =>
+          previous.map((item) => (item._id === updated._id ? updated : item))
+        );
+        if (selectedSummary?._id === updated._id) {
+          setSelectedSummary(updated);
+        }
+      }
+
+      setShareTargetSummary(null);
+      setMessage(res.message || "Handover sharing updated successfully.");
+    } catch (err) {
+      setShareError(err.message || "Unable to update handover sharing.");
+    } finally {
+      setSharing(false);
+    }
   }
 
   function handleSelectPatient(patientId) {
@@ -170,14 +305,23 @@ function HandoverSummaries({ doctorId }) {
     try {
       const data = await apiRequest("/handovers", {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          sharedWithDoctorIds: createShareDoctorIds,
+          shareNote: createShareNote,
+        }),
       });
 
       setSummaries((previous) => [data.handover, ...previous]);
 
+      const sharedCount = (data.handover?.sharedWith || []).length;
       resetForm();
       setShowForm(false);
-      setMessage("Handover summary saved successfully!");
+      setMessage(
+        sharedCount > 0
+          ? `Handover summary saved and shared with ${sharedCount} ${sharedCount === 1 ? "doctor" : "doctors"}!`
+          : "Handover summary saved successfully!"
+      );
     } catch (err) {
       setError(err.message || "Unable to save handover.");
     } finally {
@@ -441,6 +585,80 @@ function HandoverSummaries({ doctorId }) {
                   rows="3"
                 />
               </div>
+
+              <div className="cs-field cs-field--full">
+                <label>Share with other doctors (optional)</label>
+                {peerDoctors.length === 0 ? (
+                  <p className="cs-muted" style={{ fontSize: 13 }}>
+                    No other active CareSync doctors available to share with.
+                  </p>
+                ) : (
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "var(--cs-radius-md)",
+                      border: "1px solid var(--cs-border)",
+                      background: "var(--cs-surface-subtle, #f8fafc)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+                        gap: 8,
+                        maxHeight: 160,
+                        overflowY: "auto",
+                        marginBottom: createShareDoctorIds.length > 0 ? 10 : 0,
+                      }}
+                    >
+                      {peerDoctors.map((doc) => {
+                        const checked = createShareDoctorIds.includes(doc._id);
+                        return (
+                          <label
+                            key={doc._id}
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: 8,
+                              padding: "6px 8px",
+                              borderRadius: "var(--cs-radius-sm)",
+                              border: `1px solid ${
+                                checked ? "var(--cs-primary)" : "var(--cs-border)"
+                              }`,
+                              background: checked
+                                ? "var(--cs-primary-subtle)"
+                                : "var(--cs-surface, #fff)",
+                              cursor: "pointer",
+                              fontSize: 13,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                toggleDoctorId(setCreateShareDoctorIds, doc._id)
+                              }
+                            />
+                            <span>
+                              <strong>{formatDoctorLabel(doc)}</strong>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {createShareDoctorIds.length > 0 && (
+                      <input
+                        className="cs-input"
+                        value={createShareNote}
+                        onChange={(event) => setCreateShareNote(event.target.value)}
+                        placeholder="Optional handoff note for selected doctors..."
+                        aria-label="Handoff share note"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div>
@@ -473,9 +691,28 @@ function HandoverSummaries({ doctorId }) {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by patient, condition or treatment..."
+              placeholder="Search by patient, condition, treatment or doctor..."
               aria-label="Search handover summaries"
             />
+          </div>
+
+          <div className="cs-form-actions" role="group" aria-label="Filter handovers by ownership">
+            {[
+              { id: "all", label: `All (${scopeCounts.all})` },
+              { id: "mine", label: `Created by Me (${scopeCounts.mine})` },
+              { id: "shared", label: `Shared with Me (${scopeCounts.shared})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`cs-btn cs-btn--sm ${
+                  viewScope === tab.id ? "cs-btn--primary" : "cs-btn--secondary"
+                }`}
+                onClick={() => setViewScope(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -511,45 +748,100 @@ function HandoverSummaries({ doctorId }) {
           </div>
         ) : (
           <div className="cs-stack">
-            {filteredSummaries.map((summary) => (
-              <article className="cs-list-card" key={summary._id}>
-                <div className="cs-avatar cs-avatar--md cs-avatar--blue">
-                  {(summary.patientName || "NA")
-                    .split(" ")
-                    .map((part) => part[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </div>
+            {filteredSummaries.map((summary) => {
+              const owned = getRefId(summary.doctorId) === doctorId;
+              const recipients = (summary.sharedWith || []).filter((item) => item?.doctorId);
+              const myShareEntry = !owned
+                ? recipients.find((item) => getRefId(item.doctorId) === doctorId)
+                : null;
 
-                <div className="cs-list-card__body">
-                  <h3>{summary.patientName}</h3>
-                  <p>{summary.condition}</p>
-                  <span className="cs-list-card__meta">
-                    {formatDate(summary.createdAt)}
-                  </span>
-                </div>
+              return (
+                <article className="cs-list-card" key={summary._id}>
+                  <div className="cs-avatar cs-avatar--md cs-avatar--blue">
+                    {(summary.patientName || "NA")
+                      .split(" ")
+                      .map((part) => part[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </div>
 
-                <div className="cs-form-actions">
-                  <button
-                    className="cs-btn cs-btn--secondary cs-btn--sm"
-                    type="button"
-                    onClick={() => setSelectedSummary(summary)}
-                  >
-                    View
-                  </button>
+                  <div className="cs-list-card__body">
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <h3 style={{ margin: 0 }}>{summary.patientName}</h3>
+                      {owned ? (
+                        <span className="cs-badge cs-badge--primary">Created by You</span>
+                      ) : (
+                        <span className="cs-badge cs-badge--info">Shared with You</span>
+                      )}
+                      {owned && recipients.length > 0 && (
+                        <span className="cs-badge cs-badge--neutral">
+                          Shared with {recipients.length}{" "}
+                          {recipients.length === 1 ? "doctor" : "doctors"}
+                        </span>
+                      )}
+                    </div>
+                    <p>{summary.condition}</p>
+                    <span className="cs-list-card__meta">
+                      {formatDate(summary.createdAt)}
+                      {!owned && summary.doctorId && (
+                        <> · From {formatDoctorLabel(summary.doctorId)}</>
+                      )}
+                      {owned && recipients.length > 0 && (
+                        <>
+                          {" "}
+                          · Shared with{" "}
+                          {recipients
+                            .map((item) => formatDoctorLabel(item.doctorId))
+                            .join(", ")}
+                        </>
+                      )}
+                      {myShareEntry?.note && <> · Note: {myShareEntry.note}</>}
+                    </span>
+                  </div>
 
-                  <button
-                    className="cs-btn cs-btn--danger cs-btn--sm"
-                    type="button"
-                    disabled={deletingId === summary._id}
-                    onClick={() => deleteSummary(summary._id)}
-                  >
-                    {deletingId === summary._id ? "Deleting..." : "Delete"}
-                  </button>
-                </div>
-              </article>
-            ))}
+                  <div className="cs-form-actions">
+                    <button
+                      className="cs-btn cs-btn--secondary cs-btn--sm"
+                      type="button"
+                      onClick={() => setSelectedSummary(summary)}
+                    >
+                      View
+                    </button>
+
+                    {owned && (
+                      <button
+                        className="cs-btn cs-btn--soft cs-btn--sm"
+                        type="button"
+                        onClick={() => openShareModal(summary)}
+                      >
+                        <UsersIcon size={14} />
+                        <span>{recipients.length > 0 ? "Manage Share" : "Share"}</span>
+                      </button>
+                    )}
+
+                    {owned && (
+                      <button
+                        className="cs-btn cs-btn--danger cs-btn--sm"
+                        type="button"
+                        disabled={deletingId === summary._id}
+                        onClick={() => deleteSummary(summary._id)}
+                      >
+                        {deletingId === summary._id ? "Deleting..." : "Delete"}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
@@ -564,6 +856,14 @@ function HandoverSummaries({ doctorId }) {
         {selectedSummary && (
           <>
             <div className="cs-detail-list">
+              <div className="cs-detail-row">
+                <span>Authoring doctor</span>
+                <strong>
+                  {getRefId(selectedSummary.doctorId) === doctorId
+                    ? "You (Author)"
+                    : formatDoctorLabel(selectedSummary.doctorId)}
+                </strong>
+              </div>
               <div className="cs-detail-row">
                 <span>Current condition</span>
                 <strong>{selectedSummary.condition || "Not provided"}</strong>
@@ -580,6 +880,24 @@ function HandoverSummaries({ doctorId }) {
                 <span>Additional notes</span>
                 <strong>{selectedSummary.notes || "None"}</strong>
               </div>
+              {(selectedSummary.sharedWith || []).length > 0 && (
+                <div className="cs-detail-row">
+                  <span>Shared with</span>
+                  <strong>
+                    {selectedSummary.sharedWith
+                      .map((entry) => formatDoctorLabel(entry.doctorId))
+                      .join(", ")}
+                  </strong>
+                </div>
+              )}
+              {(selectedSummary.sharedWith || []).find((entry) => entry?.note)?.note && (
+                <div className="cs-detail-row">
+                  <span>Handoff note</span>
+                  <strong>
+                    {selectedSummary.sharedWith.find((entry) => entry?.note)?.note}
+                  </strong>
+                </div>
+              )}
             </div>
 
             <p className="cs-demo-note" style={{ textAlign: "left" }}>
@@ -587,6 +905,16 @@ function HandoverSummaries({ doctorId }) {
             </p>
 
             <div className="cs-modal__actions">
+              {getRefId(selectedSummary.doctorId) === doctorId && (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--soft"
+                  onClick={() => openShareModal(selectedSummary)}
+                >
+                  <UsersIcon size={15} />
+                  <span>Share with Doctors</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="cs-btn cs-btn--primary"
@@ -596,6 +924,138 @@ function HandoverSummaries({ doctorId }) {
               </button>
             </div>
           </>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(shareTargetSummary)}
+        onClose={() => {
+          if (!sharing) setShareTargetSummary(null);
+        }}
+        eyebrow="MULTI-DOCTOR CARE COORDINATION"
+        title={`Share Handover: ${shareTargetSummary?.patientName || ""}`}
+        titleId="handover-share-title"
+      >
+        {shareTargetSummary && (
+          <form className="cs-form" onSubmit={saveShareSettings}>
+            <p style={{ fontSize: 13, color: "var(--cs-text-secondary)", marginTop: 0 }}>
+              Select the doctors who should receive read access to this patient&apos;s handover summary.
+            </p>
+
+            {shareError && (
+              <AlertBox
+                tone="danger"
+                title="Unable to share handover"
+                message={shareError}
+                onDismiss={() => setShareError("")}
+              />
+            )}
+
+            <div className="cs-search-box" style={{ marginBottom: 10 }}>
+              <SearchIcon size={16} />
+              <input
+                value={shareDoctorSearch}
+                onChange={(event) => setShareDoctorSearch(event.target.value)}
+                placeholder="Search CareSync doctors by name or specialty..."
+                aria-label="Search doctors to share handover with"
+              />
+            </div>
+
+            {filteredModalDoctors.length === 0 ? (
+              <p className="cs-muted" style={{ fontSize: 13 }}>
+                No matching active doctors found.
+              </p>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                  maxHeight: 220,
+                  overflowY: "auto",
+                  padding: 4,
+                  marginBottom: 12,
+                }}
+              >
+                {filteredModalDoctors.map((doc) => {
+                  const checked = shareDoctorIds.includes(doc._id);
+                  return (
+                    <label
+                      key={doc._id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "10px 12px",
+                        borderRadius: "var(--cs-radius-md)",
+                        border: `1px solid ${
+                          checked ? "var(--cs-primary)" : "var(--cs-border)"
+                        }`,
+                        background: checked
+                          ? "var(--cs-primary-subtle)"
+                          : "var(--cs-surface, #fff)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDoctorId(setShareDoctorIds, doc._id)}
+                        />
+                        <span>
+                          <strong style={{ display: "block", fontSize: 14 }}>
+                            {doc.name?.startsWith("Dr.") ? doc.name : `Dr. ${doc.name}`}
+                          </strong>
+                          <small className="cs-muted">
+                            {doc.specialization || "General"} ·{" "}
+                            {doc.departmentId?.name || doc.doctorCode || "CareSync"}
+                          </small>
+                        </span>
+                      </span>
+                      {checked && <span className="cs-badge cs-badge--info">Selected</span>}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="cs-field">
+              <label htmlFor="share-handoff-note">Handoff note for receiving doctors (optional)</label>
+              <input
+                id="share-handoff-note"
+                className="cs-input"
+                value={shareNote}
+                onChange={(event) => setShareNote(event.target.value)}
+                placeholder="e.g. Patient referred for secondary consultation; review treatment plan."
+              />
+            </div>
+
+            <div className="cs-modal__actions">
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary"
+                disabled={sharing}
+                onClick={() => setShareTargetSummary(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="cs-btn cs-btn--primary"
+                disabled={sharing}
+              >
+                {sharing
+                  ? "Saving..."
+                  : shareDoctorIds.length > 0
+                  ? `Share with ${shareDoctorIds.length} ${
+                      shareDoctorIds.length === 1 ? "Doctor" : "Doctors"
+                    }`
+                  : "Save (Unshare All)"}
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
 

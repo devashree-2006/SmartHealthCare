@@ -4,42 +4,24 @@ import AlertBox from "../../components/AlertBox";
 import { apiRequest } from "../../services/api";
 
 export default function DoctorAccess({ onLogin, onBack }) {
-  const [registering, setRegistering] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    password: "",
-    specialization: "",
-    phone: "",
-    qualification: "",
-    experience: "",
-    hospital: "",
-  });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const update = (event) =>
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
 
   const submit = async (event) => {
     event.preventDefault();
     setLoading(true);
     setError("");
     try {
-      const result = await apiRequest(
-        registering ? "/doctors/register" : "/doctors/login",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            ...form,
-            experience: form.experience === "" ? 0 : Number(form.experience),
-          }),
-        }
-      );
+      const result = await apiRequest("/doctors/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
       onLogin(result.doctor);
     } catch (requestError) {
-      setError(requestError.message);
+      setError(requestError.message || "Unable to sign in.");
     } finally {
       setLoading(false);
     }
@@ -48,111 +30,18 @@ export default function DoctorAccess({ onLogin, onBack }) {
   return (
     <AuthLayout
       portalBadge="Doctor Portal"
-      title={registering ? "Create Doctor Account" : "Doctor Sign In"}
-      subtitle={
-        registering
-          ? "Create a doctor account to manage patient appointments and clinical handovers."
-          : "Sign in to your CareSync clinical workspace."
-      }
+      title="Doctor Sign In"
+      subtitle="Sign in with the doctor credentials provided by your hospital administrator."
       onBack={onBack}
       highlightTitle="Clinical Consultation Workspace"
       highlightText="Review patient requests, consultation schedules, and shift handover summaries."
       footer={
         <span>
-          {registering ? "Already registered? " : "New doctor? "}
-          <button
-            type="button"
-            onClick={() => {
-              setRegistering((value) => !value);
-              setError("");
-            }}
-          >
-            {registering ? "Sign in" : "Create an account"}
-          </button>
+          Authorized CareSync Doctors only. Contact your CareSync Administrator for account setup.
         </span>
       }
     >
       <form className="cs-form" onSubmit={submit}>
-        {registering && (
-          <div className="cs-form-grid">
-            <div className="cs-field cs-field--full">
-              <label htmlFor="doc-name">Full Name *</label>
-              <input
-                id="doc-name"
-                className="cs-input"
-                name="name"
-                placeholder="Dr. Full Name"
-                value={form.name}
-                onChange={update}
-                required
-              />
-            </div>
-
-            <div className="cs-field">
-              <label htmlFor="doc-spec">Specialization *</label>
-              <input
-                id="doc-spec"
-                className="cs-input"
-                name="specialization"
-                placeholder="e.g. Cardiology"
-                value={form.specialization}
-                onChange={update}
-                required
-              />
-            </div>
-
-            <div className="cs-field">
-              <label htmlFor="doc-phone">Phone Number</label>
-              <input
-                id="doc-phone"
-                className="cs-input"
-                name="phone"
-                placeholder="Phone number"
-                value={form.phone}
-                onChange={update}
-              />
-            </div>
-
-            <div className="cs-field">
-              <label htmlFor="doc-qual">Qualification</label>
-              <input
-                id="doc-qual"
-                className="cs-input"
-                name="qualification"
-                placeholder="e.g. MBBS, MD"
-                value={form.qualification}
-                onChange={update}
-              />
-            </div>
-
-            <div className="cs-field">
-              <label htmlFor="doc-exp">Experience (Years)</label>
-              <input
-                id="doc-exp"
-                className="cs-input"
-                name="experience"
-                type="number"
-                min="0"
-                placeholder="Years"
-                value={form.experience}
-                onChange={update}
-              />
-            </div>
-
-            <div className="cs-field cs-field--full">
-              <label htmlFor="doc-hosp">Hospital</label>
-              <input
-                id="doc-hosp"
-                className="cs-input"
-                name="hospital"
-                placeholder="Hospital name"
-                value={form.hospital}
-                onChange={update}
-              />
-            </div>
-          </div>
-        )}
-
         <div className="cs-field">
           <label htmlFor="doc-email">Email Address</label>
           <input
@@ -160,10 +49,10 @@ export default function DoctorAccess({ onLogin, onBack }) {
             className="cs-input"
             name="email"
             type="email"
-            autoComplete="email"
+            autoComplete="username"
             placeholder="doctor@caresync.com"
-            value={form.email}
-            onChange={update}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             required
           />
         </div>
@@ -176,12 +65,10 @@ export default function DoctorAccess({ onLogin, onBack }) {
               className="cs-input"
               name="password"
               type={showPassword ? "text" : "password"}
-              minLength={registering ? 8 : undefined}
-              placeholder={
-                registering ? "Password (minimum 8 characters)" : "Enter password"
-              }
-              value={form.password}
-              onChange={update}
+              autoComplete="current-password"
+              placeholder="Enter password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
               required
             />
             <button
@@ -201,11 +88,7 @@ export default function DoctorAccess({ onLogin, onBack }) {
           className="cs-btn cs-btn--primary cs-btn--full"
           disabled={loading}
         >
-          {loading
-            ? "Please wait..."
-            : registering
-            ? "Create Doctor Account"
-            : "Sign in to Doctor Portal"}
+          {loading ? "Signing in..." : "Sign in to Doctor Portal"}
         </button>
       </form>
     </AuthLayout>
