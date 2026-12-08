@@ -53,18 +53,21 @@ Configure these variables in `backend/.env` locally or in your **Render Web Serv
 | `GEMINI_MODEL` | Optional | Gemini model ID | `gemini-flash-lite-latest` |
 | `GEMINI_TIMEOUT_MS` | Optional | Upstream timeout in milliseconds | `25000` |
 
-### Email OTP Verification (Nodemailer SMTP)
+### Email OTP Verification (Brevo HTTPS API / Nodemailer SMTP)
 | Variable | Required | Description | Example / Notes |
 | --- | --- | --- | --- |
-| `SMTP_HOST` | **Yes** (for OTP) | SMTP server hostname | `smtp.gmail.com` / `smtp-relay.brevo.com` |
-| `SMTP_PORT` | **Yes** | SMTP port (`465` SSL or `587` STARTTLS) | `587` |
-| `SMTP_SECURE` | Optional | `true` for port `465`, `false` for `587` | `false` |
-| `SMTP_USER` | **Yes** | SMTP username / email account | `your-mailer@gmail.com` |
-| `SMTP_PASS` | **Yes** | SMTP password or App Password | Gmail 16-char App Password / SMTP key |
-| `SMTP_FROM` | Recommended | Display sender header (`From`) | `"CareSync Hospital <noreply@yourdomain.com>"` |
+| `BREVO_API_KEY` | **Recommended on Render Free Tier** | Brevo v3 API key (`xkeysib-...`) over HTTPS port `443` | Never blocked by Render Free Tier outbound SMTP firewall |
+| `SMTP_FROM` | **Yes** | Verified sender address (`Name <email>` or email) | `"CareSync Hospital <your-verified-sender@gmail.com>"` |
+| `SMTP_HOST` | **Yes** (if not using `BREVO_API_KEY`) | SMTP server hostname | `smtp-relay.brevo.com` / `smtp.gmail.com` |
+| `SMTP_PORT` | Optional (`587`) | SMTP port (`587` STARTTLS, `465` SSL, or `2525` Brevo fallback) | `587` (or `2525` for Brevo) |
+| `SMTP_SECURE` | Optional | `true` for port `465`, `false` for `587`/`2525` | `false` |
+| `SMTP_USER` | **Yes** (for SMTP auth) | SMTP username / login | Brevo SMTP login (`...@smtp-brevo.com`) |
+| `SMTP_PASS` | **Yes** (for SMTP auth) | SMTP password or key | Brevo SMTP key (`xsmtpsib-...`) |
 | `OTP_SECRET` | Optional | Dedicated HMAC secret for hashing OTPs | Falls back to `SESSION_SECRET` if omitted |
 | `OTP_RESEND_COOLDOWN_SECONDS` | Optional | Seconds required between OTP resends | `30` |
 | `OTP_RATE_LIMIT_MAX` | Optional | Max OTP requests per IP per 15 minutes | `30` |
+
+> **Important for Render Free Tier:** Render Free Web Services block outbound traffic on standard SMTP ports (`25`, `465`, `587`), causing `ETIMEDOUT`. Set **`BREVO_API_KEY`** (from **Brevo → SMTP & API → API Keys**) alongside `SMTP_FROM` on Render so verification emails send reliably over HTTPS (`443`), while local development continues working via either `BREVO_API_KEY` or Nodemailer SMTP.
 
 ### Render Setup Tips (Email OTP)
 1. **Using Gmail SMTP**: Enable 2-Step Verification on your Google account, generate an **App Password**, and set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER=<your-gmail>`, `SMTP_PASS=<16-char-app-password>`, `SMTP_FROM="CareSync Hospital <<your-gmail>>"`.

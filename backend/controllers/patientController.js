@@ -219,6 +219,11 @@ exports.registerPatient = async (req, res) => {
       ]);
     }
     if (error instanceof EmailServiceError) {
+      console.warn("Registration email failed:", {
+        code: error.code,
+        statusCode: error.statusCode,
+        emailDomain: normalizedEmail.split("@")[1] || "unknown",
+      });
       return res.status(error.statusCode).json({
         message: error.message,
         code: error.code,
@@ -413,6 +418,11 @@ exports.resendEmailOtp = async (req, res) => {
     });
   } catch (error) {
     if (error instanceof EmailServiceError) {
+      console.warn("OTP resend email failed:", {
+        code: error.code,
+        statusCode: error.statusCode,
+        emailDomain: String(req.body?.email || "").split("@")[1] || "unknown",
+      });
       return res.status(error.statusCode).json({
         message: error.message,
         code: error.code,
