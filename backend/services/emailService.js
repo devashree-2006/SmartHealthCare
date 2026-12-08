@@ -1,7 +1,7 @@
 const nodemailer = require("nodemailer");
 
 class EmailServiceError extends Error {
-  constructor(message, { statusCode = 500, code = "EMAIL_SEND_FAILED" } = {}) {
+  constructor(message, { statusCode = 500, code = "EMAIL_ERROR" } = {}) {
     super(message);
     this.name = "EmailServiceError";
     this.statusCode = statusCode;
@@ -9,21 +9,19 @@ class EmailServiceError extends Error {
   }
 }
 
-function getSmtpConfig() {
+const getSmtpConfig = () => {
   const host = (process.env.SMTP_HOST || "").trim();
   const port = Number(process.env.SMTP_PORT || 587);
-  const secure = String(process.env.SMTP_SECURE || "").toLowerCase() === "true" || port === 465;
+  const secure =
+    String(process.env.SMTP_SECURE || "").toLowerCase() === "true" ||
+    port === 465;
+
   const user = (process.env.SMTP_USER || "").trim();
   const pass = process.env.SMTP_PASS || "";
-  const from = (
-    process.env.SMTP_FROM ||
-    process.env.MAIL_FROM ||
-    user ||
-    "CareSync Hospital <noreply@caresync.local>"
-  ).trim();
-  const requireAuth = String(process.env.SMTP_AUTH ?? "true").toLowerCase() !== "false";
-  const rejectUnauthorized =
-    String(process.env.SMTP_TLS_REJECT_UNAUTHORIZED ?? "true").toLowerCase() !== "false";
+  const from = (process.env.SMTP_FROM || "").trim();
+
+  const authRequired =
+    String(process.env.SMTP_AUTH || "true").toLowerCase() !== "false";
 
   return {
     host,
@@ -32,110 +30,249 @@ function getSmtpConfig() {
     user,
     pass,
     from,
-    requireAuth,
-    rejectUnauthorized,
+    authRequired,
   };
-}
+};
 
-function isEmailConfigured() {
-  const cfg = getSmtpConfig();
-  if (!cfg.host) return false;
-  if (cfg.requireAuth && (!cfg.user || !cfg.pass)) return false;
-  return true;
-}
+const isEmailConfigured = () => {
+  const config = getSmtpConfig();
 
-function createTransporter() {
+  return Boolean(
+    config.host &&
+      config.from &&
+      (!config.authRequired || (config.user && config.pass))
+  );
+};
+
+const createTransporter = () => {
+  const config = getSmtpConfig();
+
   if (!isEmailConfigured()) {
     throw new EmailServiceError(
-      "Email verification service is not configured. Please configure SMTP_HOST, SMTP_USER, and SMTP_PASS.",
-      { statusCode: 503, code: "EMAIL_NOT_CONFIGURED" }
+      "Email service is not configured correctly.",
+      {
+        statusCode: 503,
+        code: "EMAIL_NOT_CONFIGURED",
+      }
     );
   }
 
-  const cfg = getSmtpConfig();
-  return nodemailer.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure,
-    ...(cfg.requireAuth
-      ? {
-          auth: {
-            user: cfg.user,
-            pass: cfg.pass,
-          },
-        }
-      : {}),
-    tls: {
-      rejectUnauthorized: cfg.rejectUnauthorized,
-    },
-    connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS || 15000),
-    greetingTimeout: Number(process.env.SMTP_GREETING_TIMEOUT_MS || 15000),
-    socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS || 20000),
-  });
-}
+  const transporterOptions = {
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 20000,
+  };
 
-function escapeHtml(value) {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+  if (config.authRequired) {
+    transporterOptions.auth = {
+      user: config.user,
+      pass: config.pass,
+    };
+  }
 
-async function sendRegistrationOtpEmail({ to, fullName, otp, expiryMinutes = 5 }) {
-  const cfg = getSmtpConfig();
+  return nodemailer.createTransport(transporterOptions);
+};
+
+const sendRegistrationOtpEmail = async ({
+  to,
+  fullName,
+  otp,
+  expiryMinutes = 5,
+}) => {
+  if (!to || !otp) {
+    throw new EmailServiceError(
+      "Recipient email and OTP are required.",
+      {
+        statusCode: 400,
+        code: "INVALID_EMAIL_DETAILS",
+      }
+    );
+  }
+
+  const config = getSmtpConfig();
   const transporter = createTransporter();
-  const safeName = escapeHtml(fullName || "Patient");
-  const safeOtp = escapeHtml(otp);
 
-  const subject = "CareSync Patient Portal – Verify Your Email Address";
-  const text = [
-    `Hello ${fullName || "Patient"},`,
-    "",
-    "Thank you for registering with CareSync Smart Healthcare Platform.",
-    `Your One-Time Verification Code (OTP) is: ${otp}`,
-    "",
-    `This code expires in ${expiryMinutes} minutes. Do not share this code with anyone.`,
-    "",
-    "If you did not request a CareSync account, please ignore this message.",
-  ].join("\n");
+  const safeName = String(fullName || "Patient")
+    .replace(/[<>&"']/g, "");
 
-  const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px;">
-      <p style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #0284c7; margin: 0 0 8px;">CareSync Healthcare</p>
-      <h2 style="margin: 0 0 12px; font-size: 20px;">Verify Your Email Address</h2>
-      <p style="margin: 0 0 16px; line-height: 1.5; color: #334155;">Hello ${safeName},</p>
-      <p style="margin: 0 0 16px; line-height: 1.5; color: #334155;">
-        Enter the following 6-digit verification code to activate your CareSync Patient account:
-      </p>
-      <div style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; padding: 16px; text-align: center; margin: 18px 0;">
-        <span style="font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0369a1;">${safeOtp}</span>
-      </div>
-      <p style="margin: 0 0 8px; font-size: 13px; color: #475569;">
-        This code expires in <strong>${expiryMinutes} minutes</strong>. Never share your verification code with anyone.
-      </p>
-      <p style="margin: 0; font-size: 12px; color: #64748b;">
-        If you did not create an account on CareSync, you can safely ignore this email.
+  const mailOptions = {
+    from: config.from,
+    to,
+    subject: "CareSync - Email Verification OTP",
+
+    text: `
+Hello ${safeName},
+
+Thank you for registering with CareSync.
+
+Your email verification OTP is: ${otp}
+
+This OTP is valid for ${expiryMinutes} minutes.
+
+Please do not share this OTP with anyone.
+
+If you did not request this verification, please ignore this email.
+
+Regards,
+CareSync Healthcare Team
+    `,
+
+    html: `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareSync Email Verification</title>
+</head>
+
+<body style="
+  margin: 0;
+  padding: 0;
+  background-color: #f4f7fb;
+  font-family: Arial, sans-serif;
+">
+
+  <div style="
+    max-width: 520px;
+    margin: 35px auto;
+    background-color: #ffffff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.08);
+  ">
+
+    <div style="
+      background-color: #087f8c;
+      padding: 25px;
+      text-align: center;
+      color: #ffffff;
+    ">
+      <h1 style="margin: 0; font-size: 26px;">
+        CareSync
+      </h1>
+
+      <p style="margin: 8px 0 0; font-size: 14px;">
+        Healthcare Management Platform
       </p>
     </div>
-  `;
+
+    <div style="padding: 30px; color: #333333;">
+
+      <h2 style="color: #087f8c;">
+        Email Verification
+      </h2>
+
+      <p>Hello ${safeName},</p>
+
+      <p>
+        Thank you for registering with CareSync.
+        Please use the OTP below to verify your email address.
+      </p>
+
+      <div style="
+        margin: 25px 0;
+        padding: 18px;
+        background-color: #eef8f9;
+        border-radius: 8px;
+        text-align: center;
+      ">
+
+        <p style="
+          margin: 0 0 10px;
+          color: #555555;
+          font-size: 14px;
+        ">
+          Your verification code
+        </p>
+
+        <h1 style="
+          margin: 0;
+          color: #087f8c;
+          letter-spacing: 8px;
+          font-size: 32px;
+        ">
+          ${otp}
+        </h1>
+
+      </div>
+
+      <p>
+        This OTP is valid for
+        <strong>${expiryMinutes} minutes</strong>.
+      </p>
+
+      <p style="
+        color: #d9534f;
+        font-size: 13px;
+      ">
+        Do not share this OTP with anyone.
+      </p>
+
+      <p style="font-size: 14px;">
+        If you did not request this verification,
+        please ignore this email.
+      </p>
+
+      <p style="margin-top: 30px;">
+        Regards,<br>
+        <strong>CareSync Healthcare Team</strong>
+      </p>
+
+    </div>
+
+    <div style="
+      background-color: #f4f7fb;
+      padding: 15px;
+      text-align: center;
+      color: #777777;
+      font-size: 12px;
+    ">
+      This is an automated email. Please do not reply.
+    </div>
+
+  </div>
+
+</body>
+</html>
+    `,
+  };
 
   try {
-    await transporter.sendMail({
-      from: cfg.from,
-      to,
-      subject,
-      text,
-      html,
+    const info = await transporter.sendMail(mailOptions);
+
+    console.log("Registration OTP email sent successfully:", {
+      messageId: info.messageId,
+      accepted: info.accepted,
+      rejected: info.rejected,
     });
+
+    return info;
   } catch (error) {
-    if (error instanceof EmailServiceError) throw error;
+    console.error("Brevo SMTP delivery error:", {
+      message: error.message,
+      code: error.code,
+      responseCode: error.responseCode,
+      command: error.command,
+      response: error.response,
+    });
+
+    if (error instanceof EmailServiceError) {
+      throw error;
+    }
+
     throw new EmailServiceError(
       "Unable to send verification email right now. Please try again shortly.",
-      { statusCode: 502, code: "EMAIL_DELIVERY_FAILED" }
+      {
+        statusCode: 502,
+        code: "EMAIL_DELIVERY_FAILED",
+      }
     );
   }
-}
+};
 
 module.exports = {
   EmailServiceError,
