@@ -105,6 +105,77 @@ exports.listHandovers = async (req, res) => {
   res.json(records);
 };
 
+const cleanStr = (val, fallback = "", maxLen = 800) =>
+  typeof val === "string" && val.trim() ? val.trim().slice(0, maxLen) : fallback;
+
+function sanitizeSbarReport(rawSbar, recipients = [], fallbackDate = new Date()) {
+  if (!rawSbar || typeof rawSbar !== "object") return null;
+
+  const pi = rawSbar.patientInformation || {};
+  const sit = rawSbar.situation || {};
+  const bg = rawSbar.background || {};
+  const ass = rawSbar.assessment || {};
+  const rec = rawSbar.recommendation || {};
+  const hd = rawSbar.handoverDetails || {};
+
+  const receivedByDefault =
+    recipients.length > 0
+      ? recipients.map((d) => d.name).join(", ")
+      : "Pending assignment";
+
+  return {
+    patientInformation: {
+      patientName: cleanStr(pi.patientName, "Not recorded", 150),
+      patientCode: cleanStr(pi.patientCode, "Not recorded", 80),
+      age: cleanStr(pi.age, "Not recorded", 40),
+      gender: cleanStr(pi.gender, "Not recorded", 40),
+      department: cleanStr(pi.department, "Not recorded", 120),
+      assignedDoctor: cleanStr(pi.assignedDoctor, "Not recorded", 150),
+      admissionDateTime: cleanStr(pi.admissionDateTime, "Not recorded", 100),
+      wardAndBed: cleanStr(pi.wardAndBed, "Not recorded", 150),
+    },
+    situation: {
+      currentCondition: cleanStr(sit.currentCondition, "Not recorded", 600),
+      primaryDiagnosis: cleanStr(sit.primaryDiagnosis, "Not recorded", 400),
+      reasonForAdmission: cleanStr(sit.reasonForAdmission, "Not recorded", 400),
+      clinicalStatus: cleanStr(sit.clinicalStatus, "Not recorded", 120),
+    },
+    background: {
+      medicalHistory: cleanStr(bg.medicalHistory, "Not recorded", 800),
+      knownAllergies: cleanStr(bg.knownAllergies, "Not recorded", 400),
+      previousSurgeries: cleanStr(bg.previousSurgeries, "Not recorded", 400),
+      currentMedications: cleanStr(bg.currentMedications, "Not recorded", 800),
+      investigationReports: cleanStr(bg.investigationReports, "Not recorded", 700),
+    },
+    assessment: {
+      latestVitals: cleanStr(ass.latestVitals, "Not recorded", 400),
+      clinicalObservations: cleanStr(ass.clinicalObservations, "Not recorded", 800),
+      testResults: cleanStr(ass.testResults, "Not recorded", 700),
+      conditionChanges: cleanStr(ass.conditionChanges, "Not recorded", 600),
+      pendingInvestigations: cleanStr(ass.pendingInvestigations, "Not recorded", 600),
+    },
+    recommendation: {
+      treatmentAndMedications: cleanStr(rec.treatmentAndMedications, "Not recorded", 800),
+      pendingTestsAndProcedures: cleanStr(rec.pendingTestsAndProcedures, "Not recorded", 600),
+      followUpRequirements: cleanStr(rec.followUpRequirements, "Not recorded", 700),
+      monitoringInstructions: cleanStr(rec.monitoringInstructions, "Not recorded", 700),
+      nextShiftTasks: cleanStr(rec.nextShiftTasks, "Not recorded", 700),
+    },
+    handoverDetails: {
+      handedOverBy: cleanStr(hd.handedOverBy, "Not recorded", 150),
+      receivedBy: cleanStr(hd.receivedBy, receivedByDefault, 200),
+      handoverDateTime: cleanStr(
+        hd.handoverDateTime,
+        `${new Date(fallbackDate).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        })} IST`,
+        100
+      ),
+      reviewStatus: cleanStr(hd.reviewStatus, "Reviewed & Approved by Clinician", 120),
+    },
+  };
+}
+
 exports.createHandover = async (req, res) => {
   const {
     patientName,
@@ -115,6 +186,9 @@ exports.createHandover = async (req, res) => {
     notes,
     sharedWithDoctorIds,
     shareNote,
+    sbarReport,
+    aiGenerated,
+    reviewStatus,
   } = req.body;
 
   if (!patientName?.trim() || !condition?.trim()) {
@@ -135,6 +209,17 @@ exports.createHandover = async (req, res) => {
   const cleanShareNote =
     typeof shareNote === "string" ? shareNote.trim().slice(0, 500) : "";
   const now = new Date();
+  const normalizedSbar = sanitizeSbarReport(sbarReport, recipients, now);
+  const allowedReviewStatuses = [
+    "Manual Entry",
+    "AI Reviewed & Saved",
+    "Pending Review",
+  ];
+  const resolvedReviewStatus = allowedReviewStatuses.includes(reviewStatus)
+    ? reviewStatus
+    : aiGenerated
+    ? "AI Reviewed & Saved"
+    : "Manual Entry";
 
   const created = await Handover.create({
     doctorId: req.session.user.id,
@@ -144,6 +229,9 @@ exports.createHandover = async (req, res) => {
     treatment: treatment || "",
     followUp: followUp || "",
     notes: notes || "",
+    aiGenerated: Boolean(aiGenerated),
+    reviewStatus: resolvedReviewStatus,
+    sbarReport: normalizedSbar,
     sharedWith: recipients.map((doc) => ({
       doctorId: doc._id,
       sharedAt: now,

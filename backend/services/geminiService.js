@@ -1,6 +1,6 @@
 const DEFAULT_GEMINI_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest";
 const DEFAULT_TIMEOUT_MS = 15000;
 
 class GeminiServiceError extends Error {
@@ -70,15 +70,11 @@ async function generateStructuredJson({
   const baseUrl = (
     process.env.GEMINI_API_BASE_URL || DEFAULT_GEMINI_BASE_URL
   ).replace(/\/+$/, "");
-  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  let activeModel = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const timeoutMs = Math.max(
     1000,
     Number(process.env.GEMINI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS
   );
-
-  const endpoint = `${baseUrl}/models/${encodeURIComponent(
-    model
-  )}:generateContent`;
 
   const requestBody = JSON.stringify({
     systemInstruction: {
@@ -99,9 +95,17 @@ async function generateStructuredJson({
 
   let response;
   let responseText = "";
-  const maxAttempts = 2;
+  const candidateModels =
+    activeModel === "gemini-flash-lite-latest"
+      ? [activeModel, activeModel, activeModel]
+      : [activeModel, activeModel, "gemini-flash-lite-latest"];
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 0; attempt < candidateModels.length; attempt++) {
+    activeModel = candidateModels[attempt];
+    const endpoint = `${baseUrl}/models/${encodeURIComponent(
+      activeModel
+    )}:generateContent`;
+
     try {
       response = await fetch(endpoint, {
         method: "POST",
@@ -130,8 +134,8 @@ async function generateStructuredJson({
     }
 
     responseText = await response.text();
-    if (response.status === 503 && attempt < maxAttempts) {
-      await new Promise((resolve) => setTimeout(resolve, 900));
+    if (response.status === 503 && attempt < candidateModels.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       continue;
     }
     break;
@@ -178,7 +182,7 @@ async function generateStructuredJson({
 
   const structured = extractJsonPayload(candidateText);
   return {
-    model,
+    model: activeModel,
     data: structured,
   };
 }

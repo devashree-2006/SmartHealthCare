@@ -7,8 +7,56 @@ const Admission = require("../models/Admission");
 const Patient = require("../models/Patient");
 const logActivity = require("../utils/logActivity");
 const { clearActiveAccountCache } = require("../middleware/authMiddleware");
+const {
+  SLOT_DURATION_MINUTES,
+  normalizeAvailability,
+  parseTimeToMinutes,
+} = require("../utils/appointmentSlots");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseValidatedAvailability(rawAvailability, fallback) {
+  if (rawAvailability === undefined) {
+    return { value: fallback };
+  }
+  if (!rawAvailability || typeof rawAvailability !== "object") {
+    return { error: "Availability must be an object with startTime and endTime." };
+  }
+  const startTime = String(rawAvailability.startTime || "").trim();
+  const endTime = String(rawAvailability.endTime || "").trim();
+  const startMins = parseTimeToMinutes(startTime);
+  const endMins = parseTimeToMinutes(endTime);
+  if (startMins === null || endMins === null) {
+    return { error: "Availability startTime and endTime must use HH:mm format." };
+  }
+  if (endMins - startMins < SLOT_DURATION_MINUTES) {
+    return {
+      error: `Doctor availability window must be at least ${SLOT_DURATION_MINUTES} minutes.`,
+    };
+  }
+
+  let workingDays = fallback?.workingDays || [1, 2, 3, 4, 5, 6];
+  if (rawAvailability.workingDays !== undefined) {
+    if (!Array.isArray(rawAvailability.workingDays) || rawAvailability.workingDays.length === 0) {
+      return { error: "Select at least one working day for doctor availability." };
+    }
+    const cleaned = [
+      ...new Set(
+        rawAvailability.workingDays
+          .map(Number)
+          .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      ),
+    ].sort((a, b) => a - b);
+    if (!cleaned.length) {
+      return { error: "Working days must use weekday numbers 0 (Sun) through 6 (Sat)." };
+    }
+    workingDays = cleaned;
+  }
+
+  return {
+    value: { startTime, endTime, workingDays },
+  };
+}
 
 const getActorLabel = (req) =>
   req.session?.user?.name || req.session?.user?.email || "Administrator";
@@ -27,6 +75,7 @@ const publicDoctor = (doctor) => ({
   hospital: doctor.hospital,
   hospitalId: doctor.hospitalId || null,
   isActive: doctor.isActive !== false,
+  availability: normalizeAvailability(doctor.availability),
   role: doctor.role,
   createdAt: doctor.createdAt,
   updatedAt: doctor.updatedAt,
@@ -93,6 +142,14 @@ exports.updateDoctorProfile = async (req, res) => {
         .map((key) => [key, req.body[key]])
     );
 
+    if (req.body?.availability !== undefined) {
+      const parsed = parseValidatedAvailability(req.body.availability);
+      if (parsed.error) {
+        return res.status(400).json({ message: parsed.error });
+      }
+      updates.availability = parsed.value;
+    }
+
     const doctor = await Doctor.findByIdAndUpdate(req.session.user.id, updates, {
       new: true,
       runValidators: true,
@@ -110,7 +167,9 @@ exports.listDoctors = async (_req, res) => {
   try {
     const doctors = await Doctor.find({ isActive: true })
       .populate("departmentId", "name code")
-      .select("doctorCode name specialization qualification hospital experience departmentId")
+      .select(
+        "doctorCode name specialization qualification hospital experience departmentId availability"
+      )
       .sort({ name: 1 });
     res.json(doctors);
   } catch (error) {
@@ -176,6 +235,7 @@ exports.createDoctorByAdmin = async (req, res) => {
       experience,
       hospital,
       isActive,
+      availability,
     } = req.body || {};
 
     if (!name?.trim() || !email?.trim() || !password || !specialization?.trim()) {
@@ -222,6 +282,14 @@ exports.createDoctorByAdmin = async (req, res) => {
       validDeptId = departmentId;
     }
 
+    const parsedAvailability = parseValidatedAvailability(
+      availability,
+      normalizeAvailability(null)
+    );
+    if (parsedAvailability.error) {
+      return res.status(400).json({ message: parsedAvailability.error });
+    }
+
     const doctor = await Doctor.create({
       doctorCode: normalizedCode,
       name: name.trim(),
@@ -233,6 +301,7 @@ exports.createDoctorByAdmin = async (req, res) => {
       experience: Number.isFinite(Number(experience)) ? Number(experience) : 0,
       hospital: hospital?.trim() || "CareSync Main Hospital",
       isActive: isActive !== undefined ? Boolean(isActive) : true,
+      availability: parsedAvailability.value,
       password: await bcrypt.hash(password, 12),
     });
 
@@ -319,6 +388,13 @@ exports.updateDoctorByAdmin = async (req, res) => {
         return res.status(400).json({ message: "Experience must be a valid number." });
       }
       updates.experience = exp;
+    }
+    if (body.availability !== undefined) {
+      const parsedAvailability = parseValidatedAvailability(body.availability);
+      if (parsedAvailability.error) {
+        return res.status(400).json({ message: parsedAvailability.error });
+      }
+      updates.availability = parsedAvailability.value;
     }
     if (body.departmentId !== undefined) {
       if (!body.departmentId) {

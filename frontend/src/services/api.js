@@ -18,7 +18,13 @@ export const apiRequest = async (endpoint, options = {}) => {
       : null;
 
     if (!response.ok) {
-      throw new Error(data?.message || `Request failed (${response.status})`);
+      const apiError = new Error(
+        data?.message || `Request failed (${response.status})`
+      );
+      apiError.status = response.status;
+      apiError.code = data?.code;
+      apiError.data = data;
+      throw apiError;
     }
 
     if (!data) {

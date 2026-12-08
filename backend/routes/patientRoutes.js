@@ -1,8 +1,11 @@
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const router = express.Router();
 
 const {
   registerPatient,
+  verifyEmailOtp,
+  resendEmailOtp,
   registerPatientByStaff,
   listPatients,
   getPatientById,
@@ -15,8 +18,21 @@ const {
 
 const requireRole = require("../middleware/authMiddleware");
 
+const otpRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.OTP_RATE_LIMIT_MAX || 30),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message:
+      "Too many registration or OTP verification requests. Please wait a few minutes and try again.",
+  },
+});
+
 // Public patient auth routes
-router.post("/register", registerPatient);
+router.post("/register", otpRateLimiter, registerPatient);
+router.post("/verify-email-otp", otpRateLimiter, verifyEmailOtp);
+router.post("/resend-email-otp", otpRateLimiter, resendEmailOtp);
 router.post("/login", loginPatient);
 
 // Patient self-service routes

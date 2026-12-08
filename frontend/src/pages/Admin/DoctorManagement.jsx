@@ -108,6 +108,9 @@ export default function DoctorManagement() {
       experience: "0",
       phone: "",
       hospital: "CareSync Main Hospital",
+      availabilityStart: "09:00",
+      availabilityEnd: "17:00",
+      workingDays: [1, 2, 3, 4, 5, 6],
       password: "",
     });
   };
@@ -128,6 +131,12 @@ export default function DoctorManagement() {
       experience: String(doc.experience ?? 0),
       phone: doc.phone || "",
       hospital: doc.hospital || "CareSync Main Hospital",
+      availabilityStart: doc.availability?.startTime || "09:00",
+      availabilityEnd: doc.availability?.endTime || "17:00",
+      workingDays:
+        Array.isArray(doc.availability?.workingDays) && doc.availability.workingDays.length > 0
+          ? doc.availability.workingDays
+          : [1, 2, 3, 4, 5, 6],
     });
   };
 
@@ -148,6 +157,14 @@ export default function DoctorManagement() {
         experience: Number(modalForm.experience || 0),
         phone: modalForm.phone.trim(),
         hospital: modalForm.hospital.trim() || "CareSync Main Hospital",
+        availability: {
+          startTime: modalForm.availabilityStart || "09:00",
+          endTime: modalForm.availabilityEnd || "17:00",
+          workingDays:
+            modalForm.workingDays?.length > 0
+              ? modalForm.workingDays
+              : [1, 2, 3, 4, 5, 6],
+        },
       };
 
       if (modalForm.mode === "create") {
@@ -465,6 +482,66 @@ export default function DoctorManagement() {
                     setModalForm((p) => ({ ...p, phone: e.target.value }))
                   }
                 />
+              </div>
+              <div className="cs-field">
+                <label>Clinic Start Time (IST)</label>
+                <input
+                  type="time"
+                  className="cs-input"
+                  value={modalForm.availabilityStart}
+                  onChange={(e) =>
+                    setModalForm((p) => ({ ...p, availabilityStart: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div className="cs-field">
+                <label>Clinic End Time (IST)</label>
+                <input
+                  type="time"
+                  className="cs-input"
+                  value={modalForm.availabilityEnd}
+                  onChange={(e) =>
+                    setModalForm((p) => ({ ...p, availabilityEnd: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div className="cs-field cs-field--full">
+                <label>Working Days</label>
+                <div className="cs-form-actions" style={{ flexWrap: "wrap", gap: 6 }}>
+                  {[
+                    { id: 0, label: "Sun" },
+                    { id: 1, label: "Mon" },
+                    { id: 2, label: "Tue" },
+                    { id: 3, label: "Wed" },
+                    { id: 4, label: "Thu" },
+                    { id: 5, label: "Fri" },
+                    { id: 6, label: "Sat" },
+                  ].map((day) => {
+                    const active = (modalForm.workingDays || []).includes(day.id);
+                    return (
+                      <button
+                        key={day.id}
+                        type="button"
+                        className={`cs-btn cs-btn--sm ${
+                          active ? "cs-btn--primary" : "cs-btn--secondary"
+                        }`}
+                        onClick={() =>
+                          setModalForm((p) => {
+                            const curr = p.workingDays || [];
+                            const next = curr.includes(day.id)
+                              ? curr.filter((d) => d !== day.id)
+                              : [...curr, day.id].sort((a, b) => a - b);
+                            return { ...p, workingDays: next };
+                          })
+                        }
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {modalForm.mode === "create" && (
                 <div className="cs-field cs-field--full">

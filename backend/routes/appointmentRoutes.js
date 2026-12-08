@@ -2,6 +2,7 @@ const express = require("express");
 const requireRole = require("../middleware/authMiddleware");
 const {
   listDoctors,
+  getDoctorAvailability,
   createAppointment,
   listPatientAppointments,
   listDoctorAppointments,
@@ -13,6 +14,11 @@ const {
 const router = express.Router();
 
 router.get("/doctors", listDoctors);
+router.get(
+  "/availability",
+  requireRole("patient", "staff", "admin", "doctor"),
+  getDoctorAvailability
+);
 router.get("/", requireRole("staff", "admin"), listAllAppointments);
 router.get("/mine", requireRole("patient"), listPatientAppointments);
 router.post("/", requireRole("patient", "staff", "admin"), createAppointment);

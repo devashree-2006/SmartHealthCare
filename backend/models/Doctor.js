@@ -30,6 +30,14 @@ const doctorSchema = new mongoose.Schema(
       index: true,
     },
     isActive: { type: Boolean, default: true },
+    availability: {
+      startTime: { type: String, default: "09:00", trim: true },
+      endTime: { type: String, default: "17:00", trim: true },
+      workingDays: {
+        type: [Number],
+        default: [1, 2, 3, 4, 5, 6],
+      },
+    },
     role: { type: String, default: "doctor", immutable: true },
   },
   { timestamps: true }

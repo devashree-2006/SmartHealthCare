@@ -1,16 +1,128 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import PageHeader from "../../components/PageHeader";
 import AlertBox from "../../components/AlertBox";
 import ConfirmModal from "../../components/ConfirmModal";
-import { CalendarIcon, StethoscopeIcon } from "../../components/Icons";
+import { CalendarIcon, ClockIcon, StethoscopeIcon } from "../../components/Icons";
 import { apiRequest } from "../../services/api";
+import { getAppointmentAvailability } from "../../services/careSyncApi";
 
-function localDate() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
+function getIstToday() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
+function format12h(hhmm) {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return hhmm || "";
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, "0")}:${mStr} ${period}`;
+}
+
+function SlotGrid({
+  slots,
+  selectedTime,
+  onSelectTime,
+  loading,
+  isWorkingDay,
+  isPastDate,
+  availability,
+  emptyHint,
+}) {
+  if (loading) {
+    return (
+      <p className="cs-muted" style={{ fontSize: 13, margin: "6px 0" }}>
+        Checking live 30-minute availability (Asia/Kolkata)...
+      </p>
+    );
+  }
+  if (isPastDate) {
+    return (
+      <AlertBox
+        tone="warning"
+        message="Selected date is in the past. Choose today or a future date."
+      />
+    );
+  }
+  if (isWorkingDay === false) {
+    return (
+      <AlertBox
+        tone="info"
+        message="This doctor does not hold clinic on the selected weekday. Please choose another date."
+      />
+    );
+  }
+  if (!slots || slots.length === 0) {
+    return (
+      <p className="cs-muted" style={{ fontSize: 13, margin: "6px 0" }}>
+        {emptyHint || "Select a doctor and date to view available 30-minute slots."}
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      {availability?.startTime && availability?.endTime && (
+        <p className="cs-muted" style={{ fontSize: 12, margin: "0 0 8px 0" }}>
+          Clinic hours: {format12h(availability.startTime)} –{" "}
+          {format12h(availability.endTime)} IST · Fixed 30-minute slots
+        </p>
+      )}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
+          gap: 8,
+        }}
+      >
+        {slots.map((slot) => {
+          const isSelected = selectedTime === slot.startTime && slot.available;
+          const statusNote =
+            slot.status === "booked"
+              ? "Booked"
+              : slot.status === "past"
+              ? "Passed"
+              : "Available";
+
+          return (
+            <button
+              key={slot.startTime}
+              type="button"
+              disabled={!slot.available}
+              onClick={() => onSelectTime(slot.startTime)}
+              aria-pressed={isSelected}
+              className={`cs-btn cs-btn--sm ${
+                isSelected
+                  ? "cs-btn--primary"
+                  : slot.available
+                  ? "cs-btn--secondary"
+                  : "cs-btn--soft"
+              }`}
+              style={{
+                justifyContent: "space-between",
+                opacity: slot.available ? 1 : 0.52,
+                cursor: slot.available ? "pointer" : "not-allowed",
+                textAlign: "left",
+              }}
+            >
+              <span>{slot.label}</span>
+              <small style={{ fontSize: 10, fontWeight: 700, marginLeft: 6 }}>
+                {statusNote}
+              </small>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function Appointments() {
@@ -18,27 +130,135 @@ function Appointments() {
   const [doctors, setDoctors] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [doctorId, setDoctorId] = useState("");
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("10:00");
+  const [date, setDate] = useState(() => getIstToday());
+  const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
+
+  const [availabilityState, setAvailabilityState] = useState({
+    loading: false,
+    slots: [],
+    availability: null,
+    isWorkingDay: true,
+    isPastDate: false,
+  });
+
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [editingId, setEditingId] = useState(null);
+  const [editDoctorId, setEditDoctorId] = useState("");
   const [editDate, setEditDate] = useState("");
-  const [editTime, setEditTime] = useState("10:00");
+  const [editTime, setEditTime] = useState("");
+  const [rescheduleAvailability, setRescheduleAvailability] = useState({
+    loading: false,
+    slots: [],
+    availability: null,
+    isWorkingDay: true,
+    isPastDate: false,
+  });
+
   const [cancelTargetId, setCancelTargetId] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
-  const refresh = async () => {
+  const loadAvailabilityFor = useCallback(async (targetDocId, targetDate) => {
+    if (!targetDocId || !targetDate) {
+      setAvailabilityState({
+        loading: false,
+        slots: [],
+        availability: null,
+        isWorkingDay: true,
+        isPastDate: false,
+      });
+      return;
+    }
+
+    setAvailabilityState((prev) => ({ ...prev, loading: true }));
+    try {
+      const data = await getAppointmentAvailability(targetDocId, targetDate);
+      const slots = Array.isArray(data?.slots) ? data.slots : [];
+      setAvailabilityState({
+        loading: false,
+        slots,
+        availability: data?.availability || null,
+        isWorkingDay: data?.isWorkingDay !== false,
+        isPastDate: Boolean(data?.isPastDate),
+      });
+      setTime((prevSelected) => {
+        const stillValid = slots.some(
+          (slot) => slot.startTime === prevSelected && slot.available
+        );
+        if (stillValid) return prevSelected;
+        const firstAvailable = slots.find((slot) => slot.available);
+        return firstAvailable ? firstAvailable.startTime : "";
+      });
+    } catch (err) {
+      setAvailabilityState({
+        loading: false,
+        slots: [],
+        availability: null,
+        isWorkingDay: true,
+        isPastDate: false,
+      });
+      setError(err.message || "Unable to load doctor availability.");
+    }
+  }, []);
+
+  const loadRescheduleAvailability = useCallback(async (targetDocId, targetDate) => {
+    if (!targetDocId || !targetDate) {
+      setRescheduleAvailability({
+        loading: false,
+        slots: [],
+        availability: null,
+        isWorkingDay: true,
+        isPastDate: false,
+      });
+      return;
+    }
+
+    setRescheduleAvailability((prev) => ({ ...prev, loading: true }));
+    try {
+      const data = await getAppointmentAvailability(targetDocId, targetDate);
+      const slots = Array.isArray(data?.slots) ? data.slots : [];
+      setRescheduleAvailability({
+        loading: false,
+        slots,
+        availability: data?.availability || null,
+        isWorkingDay: data?.isWorkingDay !== false,
+        isPastDate: Boolean(data?.isPastDate),
+      });
+      setEditTime((prevSelected) => {
+        const stillValid = slots.some(
+          (slot) => slot.startTime === prevSelected && slot.available
+        );
+        if (stillValid) return prevSelected;
+        const firstAvailable = slots.find((slot) => slot.available);
+        return firstAvailable ? firstAvailable.startTime : "";
+      });
+    } catch (err) {
+      setRescheduleAvailability({
+        loading: false,
+        slots: [],
+        availability: null,
+        isWorkingDay: true,
+        isPastDate: false,
+      });
+      setError(err.message || "Unable to load reschedule slots.");
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
     const [directory, mine] = await Promise.all([
       apiRequest("/appointments/doctors"),
       apiRequest("/appointments/mine"),
     ]);
     setDoctors(directory);
     setBookings(mine);
-  };
+    if (doctorId && date) {
+      await loadAvailabilityFor(doctorId, date);
+    }
+  }, [doctorId, date, loadAvailabilityFor]);
 
   useEffect(() => {
     let active = true;
@@ -63,14 +283,55 @@ function Appointments() {
     };
   }, []);
 
+  const handleDoctorChange = (nextDoctorId) => {
+    setDoctorId(nextDoctorId);
+    setTime("");
+    loadAvailabilityFor(nextDoctorId, date);
+  };
+
+  const handleDateChange = (nextDate) => {
+    setDate(nextDate);
+    setTime("");
+    loadAvailabilityFor(doctorId, nextDate);
+  };
+
+  const handleOpenReschedule = (booking) => {
+    const docRef =
+      typeof booking.doctorId === "object"
+        ? booking.doctorId?._id
+        : booking.doctorId;
+    const nextDocId = docRef || "";
+    setEditingId(booking._id);
+    setEditDoctorId(nextDocId);
+    setEditDate(booking.appointmentDate);
+    setEditTime(booking.appointmentTime);
+    loadRescheduleAvailability(nextDocId, booking.appointmentDate);
+  };
+
+  const handleEditDateChange = (nextDate) => {
+    setEditDate(nextDate);
+    setEditTime("");
+    loadRescheduleAvailability(editDoctorId, nextDate);
+  };
+
+  const selectedDoctorObj = useMemo(
+    () => doctors.find((d) => d._id === doctorId) || null,
+    [doctors, doctorId]
+  );
+
   const handleBooking = async (event) => {
     event.preventDefault();
     setMessage("");
     setError("");
-    if (date < localDate()) {
-      setError("Choose a future date.");
+    if (date < getIstToday()) {
+      setError("Choose today or a future date in hospital timezone (Asia/Kolkata).");
       return;
     }
+    if (!time) {
+      setError("Please select an available 30-minute time slot.");
+      return;
+    }
+
     setSaving(true);
     try {
       const result = await apiRequest("/appointments", {
@@ -82,12 +343,21 @@ function Appointments() {
           reason,
         }),
       });
-      setMessage(result.message);
-      setDate("");
+      setMessage(
+        `${result.message} (${result.appointment?.slotLabel || time} IST)`
+      );
       setReason("");
+      setTime("");
       await refresh();
     } catch (requestError) {
-      setError(requestError.message);
+      if (requestError.status === 409) {
+        setError(
+          `${requestError.message} Available slots have been refreshed below.`
+        );
+        await loadAvailabilityFor(doctorId, date);
+      } else {
+        setError(requestError.message);
+      }
     } finally {
       setSaving(false);
     }
@@ -102,12 +372,12 @@ function Appointments() {
     setCancelling(true);
     setError("");
     try {
-      await apiRequest(`/appointments/${cancelTargetId}`, {
+      const res = await apiRequest(`/appointments/${cancelTargetId}`, {
         method: "PATCH",
         body: JSON.stringify({ status: "Cancelled" }),
       });
       setCancelTargetId(null);
-      setMessage("Appointment cancelled.");
+      setMessage(res.message || "Appointment cancelled and time slot released.");
       await refresh();
     } catch (requestError) {
       setCancelTargetId(null);
@@ -119,6 +389,10 @@ function Appointments() {
 
   const reschedule = async (id) => {
     setError("");
+    if (!editTime) {
+      setError("Please select an available 30-minute slot to reschedule.");
+      return;
+    }
     try {
       await apiRequest(`/appointments/${id}`, {
         method: "PATCH",
@@ -128,16 +402,23 @@ function Appointments() {
         }),
       });
       setEditingId(null);
-      setMessage("Appointment request rescheduled.");
+      setMessage("Appointment rescheduled cleanly.");
       await refresh();
     } catch (requestError) {
-      setError(requestError.message);
+      if (requestError.status === 409) {
+        setError(
+          `${requestError.message} Reschedule slots have been refreshed.`
+        );
+        await loadRescheduleAvailability(editDoctorId, editDate);
+      } else {
+        setError(requestError.message);
+      }
     }
   };
 
   const activeBookings = bookings.filter((item) => item.status !== "Cancelled");
   const statusLabel = {
-    Waiting: "Awaiting doctor response",
+    Waiting: "Pending confirmation",
     Confirmed: "Confirmed",
     Rejected: "Declined",
     Completed: "Completed",
@@ -157,7 +438,7 @@ function Appointments() {
       <PageHeader
         eyebrow={t("patientServices")}
         title={t("appointments")}
-        subtitle="Request a visit and follow your doctor's response here."
+        subtitle="Book fixed 30-minute consultation slots (Asia/Kolkata IST) and track confirmation."
       />
 
       {message && (
@@ -179,59 +460,64 @@ function Appointments() {
         <section className="cs-panel" id="booking-form">
           <div className="cs-panel__header">
             <div>
-              <h2>Request an appointment</h2>
-              <p>Your doctor will confirm or decline the request.</p>
+              <h2>Book 30-Minute Appointment</h2>
+              <p>Select a doctor and date to view real-time available 30-minute slots.</p>
             </div>
+            <span className="cs-badge cs-badge--info">
+              <ClockIcon size={13} />
+              <span>30 min · IST</span>
+            </span>
           </div>
 
           <form className="cs-form" onSubmit={handleBooking}>
-            <div className="cs-field">
-              <label htmlFor="appt-doctor">Doctor</label>
-              <select
-                id="appt-doctor"
-                className="cs-select"
-                value={doctorId}
-                onChange={(event) => setDoctorId(event.target.value)}
-                required
-              >
-                <option value="">Choose a doctor</option>
-                {doctors.map((doctor) => (
-                  <option key={doctor._id} value={doctor._id}>
-                    {doctor.name} — {doctor.specialization}
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <div className="cs-form-grid">
               <div className="cs-field">
-                <label htmlFor="appt-date">Date</label>
+                <label htmlFor="appt-doctor">Doctor</label>
+                <select
+                  id="appt-doctor"
+                  className="cs-select"
+                  value={doctorId}
+                  onChange={(event) => handleDoctorChange(event.target.value)}
+                  required
+                >
+                  <option value="">Choose a doctor</option>
+                  {doctors.map((doctor) => (
+                    <option key={doctor._id} value={doctor._id}>
+                      {doctor.name} — {doctor.specialization}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="cs-field">
+                <label htmlFor="appt-date">Date (Asia/Kolkata)</label>
                 <input
                   id="appt-date"
                   className="cs-input"
                   type="date"
-                  min={localDate()}
+                  min={getIstToday()}
                   value={date}
-                  onChange={(event) => setDate(event.target.value)}
+                  onChange={(event) => handleDateChange(event.target.value)}
                   required
                 />
               </div>
-
-              <div className="cs-field">
-                <label htmlFor="appt-time">Preferred time</label>
-                <select
-                  id="appt-time"
-                  className="cs-select"
-                  value={time}
-                  onChange={(event) => setTime(event.target.value)}
-                >
-                  <option value="10:00">10:00 AM</option>
-                  <option value="11:30">11:30 AM</option>
-                  <option value="14:00">02:00 PM</option>
-                  <option value="15:30">03:30 PM</option>
-                </select>
-              </div>
             </div>
+
+            {selectedDoctorObj && (
+              <div className="cs-field">
+                <label>Available 30-Minute Time Slots *</label>
+                <SlotGrid
+                  slots={availabilityState.slots}
+                  selectedTime={time}
+                  onSelectTime={setTime}
+                  loading={availabilityState.loading}
+                  isWorkingDay={availabilityState.isWorkingDay}
+                  isPastDate={availabilityState.isPastDate}
+                  availability={availabilityState.availability}
+                  emptyHint="No open 30-minute slots remain for this date."
+                />
+              </div>
+            )}
 
             <div className="cs-field">
               <label htmlFor="appt-reason">Reason for visit</label>
@@ -249,9 +535,16 @@ function Appointments() {
               <button
                 type="submit"
                 className="cs-btn cs-btn--primary"
-                disabled={saving || doctors.length === 0}
+                disabled={saving || doctors.length === 0 || !time}
               >
-                {saving ? "Sending request..." : "Send appointment request"}
+                {saving
+                  ? "Booking slot..."
+                  : time
+                  ? `Book ${
+                      availabilityState.slots.find((s) => s.startTime === time)
+                        ?.label || time
+                    }`
+                  : "Select an Available Slot"}
               </button>
             </div>
           </form>
@@ -296,7 +589,8 @@ function Appointments() {
                     <h3>{booking.doctorName}</h3>
                     <p>{booking.specialization}</p>
                     <span className="cs-list-card__meta">
-                      {booking.appointmentDate} · {booking.appointmentTime} · Reason:{" "}
+                      {booking.appointmentDate} ·{" "}
+                      {booking.slotLabel || booking.appointmentTime} (IST) · Reason:{" "}
                       {booking.reason || "Consultation"}
                     </span>
 
@@ -321,36 +615,37 @@ function Appointments() {
                           border: "1px solid var(--cs-border)",
                         }}
                       >
-                        <div className="cs-form-grid">
-                          <div className="cs-field">
-                            <label>New date</label>
-                            <input
-                              className="cs-input"
-                              type="date"
-                              min={localDate()}
-                              value={editDate}
-                              onChange={(event) => setEditDate(event.target.value)}
-                              required
-                            />
-                          </div>
-                          <div className="cs-field">
-                            <label>New time</label>
-                            <select
-                              className="cs-select"
-                              value={editTime}
-                              onChange={(event) => setEditTime(event.target.value)}
-                            >
-                              <option value="10:00">10:00 AM</option>
-                              <option value="11:30">11:30 AM</option>
-                              <option value="14:00">02:00 PM</option>
-                              <option value="15:30">03:30 PM</option>
-                            </select>
-                          </div>
+                        <div className="cs-field">
+                          <label>New date (IST)</label>
+                          <input
+                            className="cs-input"
+                            type="date"
+                            min={getIstToday()}
+                            value={editDate}
+                            onChange={(event) => handleEditDateChange(event.target.value)}
+                            required
+                          />
                         </div>
+
+                        <div className="cs-field">
+                          <label>Select new 30-minute slot</label>
+                          <SlotGrid
+                            slots={rescheduleAvailability.slots}
+                            selectedTime={editTime}
+                            onSelectTime={setEditTime}
+                            loading={rescheduleAvailability.loading}
+                            isWorkingDay={rescheduleAvailability.isWorkingDay}
+                            isPastDate={rescheduleAvailability.isPastDate}
+                            availability={rescheduleAvailability.availability}
+                            emptyHint="No available 30-minute slots on this date."
+                          />
+                        </div>
+
                         <div className="cs-form-actions">
                           <button
                             type="button"
                             className="cs-btn cs-btn--primary cs-btn--sm"
+                            disabled={!editTime}
                             onClick={() => reschedule(booking._id)}
                           >
                             Save changes
@@ -373,11 +668,7 @@ function Appointments() {
                         <button
                           type="button"
                           className="cs-btn cs-btn--secondary cs-btn--sm"
-                          onClick={() => {
-                            setEditingId(booking._id);
-                            setEditDate(booking.appointmentDate);
-                            setEditTime(booking.appointmentTime);
-                          }}
+                          onClick={() => handleOpenReschedule(booking)}
                         >
                           Reschedule
                         </button>
@@ -405,7 +696,7 @@ function Appointments() {
         onConfirm={confirmCancel}
         eyebrow="APPOINTMENT REQUEST"
         title="Cancel Appointment"
-        message="Cancel this appointment request? You can book another slot anytime."
+        message="Cancel this appointment? Its 30-minute time slot will be released immediately."
         confirmLabel="Cancel Appointment"
         cancelLabel="Keep Appointment"
         loading={cancelling}

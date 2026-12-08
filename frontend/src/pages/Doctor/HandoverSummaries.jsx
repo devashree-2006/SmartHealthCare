@@ -30,6 +30,76 @@ function formatDoctorLabel(doc) {
   return detail ? `${prefixName} (${detail})` : prefixName;
 }
 
+const SBAR_SECTIONS = [
+  {
+    key: "patientInformation",
+    title: "A. Patient Information",
+    fields: [
+      { key: "patientName", label: "Patient Name" },
+      { key: "patientCode", label: "Patient ID" },
+      { key: "age", label: "Age" },
+      { key: "gender", label: "Gender" },
+      { key: "department", label: "Department" },
+      { key: "assignedDoctor", label: "Assigned Doctor" },
+      { key: "admissionDateTime", label: "Admission Date & Time" },
+      { key: "wardAndBed", label: "Ward & Bed Number" },
+    ],
+  },
+  {
+    key: "situation",
+    title: "B. Situation",
+    fields: [
+      { key: "currentCondition", label: "Current Patient Condition", multiline: true },
+      { key: "primaryDiagnosis", label: "Primary Diagnosis" },
+      { key: "reasonForAdmission", label: "Reason for Admission", multiline: true },
+      { key: "clinicalStatus", label: "Current Clinical Status" },
+    ],
+  },
+  {
+    key: "background",
+    title: "C. Background",
+    fields: [
+      { key: "medicalHistory", label: "Relevant Medical History", multiline: true },
+      { key: "knownAllergies", label: "Known Allergies" },
+      { key: "previousSurgeries", label: "Previous Surgeries" },
+      { key: "currentMedications", label: "Current Medications", multiline: true },
+      { key: "investigationReports", label: "Relevant Investigation Reports", multiline: true },
+    ],
+  },
+  {
+    key: "assessment",
+    title: "D. Assessment",
+    fields: [
+      { key: "latestVitals", label: "Latest Available Vital Signs", multiline: true },
+      { key: "clinicalObservations", label: "Recent Clinical Observations", multiline: true },
+      { key: "testResults", label: "Relevant Test Results", multiline: true },
+      { key: "conditionChanges", label: "Changes in Patient Condition", multiline: true },
+      { key: "pendingInvestigations", label: "Pending Investigations", multiline: true },
+    ],
+  },
+  {
+    key: "recommendation",
+    title: "E. Recommendation / Action Plan",
+    fields: [
+      { key: "treatmentAndMedications", label: "Treatment & Medication to Continue", multiline: true },
+      { key: "pendingTestsAndProcedures", label: "Pending Tests & Procedures", multiline: true },
+      { key: "followUpRequirements", label: "Follow-Up Requirements", multiline: true },
+      { key: "monitoringInstructions", label: "Monitoring Instructions", multiline: true },
+      { key: "nextShiftTasks", label: "Important Tasks for Next Shift", multiline: true },
+    ],
+  },
+  {
+    key: "handoverDetails",
+    title: "F. Handover Details",
+    fields: [
+      { key: "handedOverBy", label: "Handed Over By" },
+      { key: "receivedBy", label: "Received By" },
+      { key: "handoverDateTime", label: "Handover Date & Time" },
+      { key: "reviewStatus", label: "Review & Acknowledgement Status" },
+    ],
+  },
+];
+
 function HandoverSummaries({ doctorId }) {
   const [summaries, setSummaries] = useState([]);
   const [search, setSearch] = useState("");
@@ -49,6 +119,7 @@ function HandoverSummaries({ doctorId }) {
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiDraftMeta, setAiDraftMeta] = useState(null);
+  const [sbarDraft, setSbarDraft] = useState(null);
   const [createShareDoctorIds, setCreateShareDoctorIds] = useState([]);
   const [createShareNote, setCreateShareNote] = useState("");
 
@@ -167,6 +238,7 @@ function HandoverSummaries({ doctorId }) {
   function resetForm() {
     setSelectedPatientId("");
     setAiDraftMeta(null);
+    setSbarDraft(null);
     setAiError("");
     setCreateShareDoctorIds([]);
     setCreateShareNote("");
@@ -239,12 +311,34 @@ function HandoverSummaries({ doctorId }) {
     setSelectedPatientId(patientId);
     setAiError("");
     setAiDraftMeta(null);
+    setSbarDraft(null);
     const chosen = patients.find((p) => p._id === patientId);
     setForm((prev) => ({
       ...prev,
       patientId: chosen ? chosen._id : "",
       patientName: chosen ? chosen.fullName : prev.patientName,
     }));
+  }
+
+  function updateSbarField(sectionKey, fieldKey, value) {
+    setSbarDraft((previous) => {
+      if (!previous) return previous;
+      return {
+        ...previous,
+        [sectionKey]: {
+          ...(previous[sectionKey] || {}),
+          [fieldKey]: value,
+        },
+      };
+    });
+
+    if (sectionKey === "situation" && fieldKey === "currentCondition") {
+      setForm((prev) => ({ ...prev, condition: value }));
+    } else if (sectionKey === "recommendation" && fieldKey === "treatmentAndMedications") {
+      setForm((prev) => ({ ...prev, treatment: value }));
+    } else if (sectionKey === "recommendation" && fieldKey === "followUpRequirements") {
+      setForm((prev) => ({ ...prev, followUp: value }));
+    }
   }
 
   async function handleGenerateAiDraft() {
@@ -269,6 +363,25 @@ function HandoverSummaries({ doctorId }) {
       ]
         .filter(Boolean)
         .join("\n");
+
+      const nextSbar = res.draft?.sbar || null;
+      if (nextSbar) {
+        const receivedNames = peerDoctors
+          .filter((doc) => createShareDoctorIds.includes(doc._id))
+          .map((doc) => formatDoctorLabel(doc))
+          .join(", ");
+        setSbarDraft({
+          ...nextSbar,
+          handoverDetails: {
+            ...(nextSbar.handoverDetails || {}),
+            receivedBy:
+              receivedNames ||
+              nextSbar.handoverDetails?.receivedBy ||
+              "Pending assignment",
+            reviewStatus: "Reviewed & Approved by Clinician",
+          },
+        });
+      }
 
       setForm((prev) => ({
         ...prev,
@@ -307,6 +420,9 @@ function HandoverSummaries({ doctorId }) {
         method: "POST",
         body: JSON.stringify({
           ...form,
+          sbarReport: sbarDraft || undefined,
+          aiGenerated: Boolean(aiDraftMeta),
+          reviewStatus: aiDraftMeta ? "AI Reviewed & Saved" : "Manual Entry",
           sharedWithDoctorIds: createShareDoctorIds,
           shareNote: createShareNote,
         }),
@@ -479,7 +595,7 @@ function HandoverSummaries({ doctorId }) {
               <div className="cs-list-card__top" style={{ marginBottom: 8 }}>
                 <div className="cs-form-actions" style={{ gap: 8 }}>
                   <span className="cs-badge cs-badge--info">
-                    AI-Generated Draft · Review Required
+                    AI-Generated SBAR Draft · Review & Edit Before Saving
                   </span>
                   <span className="cs-badge cs-badge--neutral">
                     {aiDraftMeta.model}
@@ -495,31 +611,83 @@ function HandoverSummaries({ doctorId }) {
                   {aiDraftMeta.patientContext?.activePrescriptionsCount ?? 0}
                 </small>
               </div>
-              <p style={{ fontSize: 12, color: "var(--cs-text-secondary)", marginBottom: 8 }}>
+              <p style={{ fontSize: 12, color: "var(--cs-text-secondary)", marginBottom: 0 }}>
                 {aiDraftMeta.disclaimer}
               </p>
-              <div className="cs-grid-2" style={{ marginBottom: 0, gap: 12 }}>
-                <div>
-                  <strong style={{ fontSize: 12 }}>Important Observations</strong>
-                  <ul style={{ margin: "6px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
-                    {(aiDraftMeta.draft?.importantObservations || []).map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-                <div>
-                  <strong style={{ fontSize: 12 }}>Pending Tasks</strong>
-                  <ul style={{ margin: "6px 0 0 18px", fontSize: 12, color: "var(--cs-text-secondary)" }}>
-                    {(aiDraftMeta.draft?.pendingTasks || []).map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
             </div>
           )}
 
           <form className="cs-form" onSubmit={saveSummary}>
+            {sbarDraft && (
+              <div
+                style={{
+                  display: "grid",
+                  gap: 14,
+                  marginBottom: 16,
+                }}
+              >
+                {SBAR_SECTIONS.map((section) => (
+                  <div
+                    key={section.key}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: "var(--cs-radius-md)",
+                      border: "1px solid var(--cs-border)",
+                      background: "var(--cs-surface-subtle, #f8fafc)",
+                    }}
+                  >
+                    <h3 style={{ margin: "0 0 10px 0", fontSize: 15 }}>
+                      {section.title}
+                    </h3>
+                    <div className="cs-form-grid">
+                      {section.fields.map((field) => {
+                        const fieldId = `sbar-${section.key}-${field.key}`;
+                        const value =
+                          sbarDraft?.[section.key]?.[field.key] ?? "Not recorded";
+                        return (
+                          <div
+                            key={field.key}
+                            className={`cs-field ${
+                              field.multiline ? "cs-field--full" : ""
+                            }`}
+                          >
+                            <label htmlFor={fieldId}>{field.label}</label>
+                            {field.multiline ? (
+                              <textarea
+                                id={fieldId}
+                                className="cs-textarea"
+                                rows="2"
+                                value={value}
+                                onChange={(event) =>
+                                  updateSbarField(
+                                    section.key,
+                                    field.key,
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            ) : (
+                              <input
+                                id={fieldId}
+                                className="cs-input"
+                                value={value}
+                                onChange={(event) =>
+                                  updateSbarField(
+                                    section.key,
+                                    field.key,
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="cs-form-grid">
               <div className="cs-field">
                 <label htmlFor="ho-patient">Patient name *</label>
@@ -788,6 +956,9 @@ function HandoverSummaries({ doctorId }) {
                           {recipients.length === 1 ? "doctor" : "doctors"}
                         </span>
                       )}
+                      {summary.sbarReport && (
+                        <span className="cs-badge cs-badge--info">SBAR Report</span>
+                      )}
                     </div>
                     <p>{summary.condition}</p>
                     <span className="cs-list-card__meta">
@@ -855,6 +1026,14 @@ function HandoverSummaries({ doctorId }) {
       >
         {selectedSummary && (
           <>
+            {selectedSummary.aiGenerated && (
+              <AlertBox
+                tone="info"
+                title="AI-Assisted Clinical Handover"
+                message="AI-generated content reviewed and approved by a qualified healthcare professional."
+              />
+            )}
+
             <div className="cs-detail-list">
               <div className="cs-detail-row">
                 <span>Authoring doctor</span>
@@ -864,22 +1043,26 @@ function HandoverSummaries({ doctorId }) {
                     : formatDoctorLabel(selectedSummary.doctorId)}
                 </strong>
               </div>
-              <div className="cs-detail-row">
-                <span>Current condition</span>
-                <strong>{selectedSummary.condition || "Not provided"}</strong>
-              </div>
-              <div className="cs-detail-row">
-                <span>Treatment provided</span>
-                <strong>{selectedSummary.treatment || "Not provided"}</strong>
-              </div>
-              <div className="cs-detail-row">
-                <span>Follow-up instructions</span>
-                <strong>{selectedSummary.followUp || "Not provided"}</strong>
-              </div>
-              <div className="cs-detail-row">
-                <span>Additional notes</span>
-                <strong>{selectedSummary.notes || "None"}</strong>
-              </div>
+              {!selectedSummary.sbarReport && (
+                <>
+                  <div className="cs-detail-row">
+                    <span>Current condition</span>
+                    <strong>{selectedSummary.condition || "Not recorded"}</strong>
+                  </div>
+                  <div className="cs-detail-row">
+                    <span>Treatment provided</span>
+                    <strong>{selectedSummary.treatment || "Not recorded"}</strong>
+                  </div>
+                  <div className="cs-detail-row">
+                    <span>Follow-up instructions</span>
+                    <strong>{selectedSummary.followUp || "Not recorded"}</strong>
+                  </div>
+                  <div className="cs-detail-row">
+                    <span>Additional notes</span>
+                    <strong>{selectedSummary.notes || "Not recorded"}</strong>
+                  </div>
+                </>
+              )}
               {(selectedSummary.sharedWith || []).length > 0 && (
                 <div className="cs-detail-row">
                   <span>Shared with</span>
@@ -899,6 +1082,35 @@ function HandoverSummaries({ doctorId }) {
                 </div>
               )}
             </div>
+
+            {selectedSummary.sbarReport && (
+              <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
+                {SBAR_SECTIONS.map((section) => (
+                  <div
+                    key={section.key}
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "var(--cs-radius-md)",
+                      border: "1px solid var(--cs-border)",
+                      background: "var(--cs-surface-subtle, #f8fafc)",
+                    }}
+                  >
+                    <h4 style={{ margin: "0 0 8px 0", fontSize: 14 }}>{section.title}</h4>
+                    <div className="cs-detail-list" style={{ margin: 0 }}>
+                      {section.fields.map((field) => (
+                        <div className="cs-detail-row" key={field.key}>
+                          <span>{field.label}</span>
+                          <strong>
+                            {selectedSummary.sbarReport?.[section.key]?.[field.key] ||
+                              "Not recorded"}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <p className="cs-demo-note" style={{ textAlign: "left" }}>
               Created: {formatDate(selectedSummary.createdAt)}

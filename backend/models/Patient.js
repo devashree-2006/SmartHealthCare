@@ -76,6 +76,17 @@ const patientSchema = new mongoose.Schema(
       relationship: { type: String, default: "", trim: true },
     },
 
+    isEmailVerified: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+
+    emailVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+
     role: {
       type: String,
       default: "patient",

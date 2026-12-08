@@ -63,6 +63,8 @@ export const updateDoctorProfile = (data) => request("/doctors/profile", "PUT", 
 // Appointments
 export const getAllAppointments = (params = {}) =>
   request(`/appointments${buildQuery(params)}`);
+export const getAppointmentAvailability = (doctorId, date) =>
+  request(`/appointments/availability${buildQuery({ doctorId, date })}`);
 export const createAppointment = (data) => request("/appointments", "POST", data);
 export const updateAppointmentStatus = (id, data) =>
   request(`/appointments/${id}/status`, "PATCH", data);
