@@ -15,15 +15,36 @@ const handoverShareSchema = new mongoose.Schema(
 
 const sbarSectionSchema = new mongoose.Schema(
   {
+    hospitalInfo: {
+      name: { type: String, default: "CareSync Hospital" },
+      address: { type: String, default: "" },
+      contactNumber: { type: String, default: "" },
+      contactEmail: { type: String, default: "" },
+    },
     patientInformation: {
-      patientName: { type: String, default: "Not recorded" },
-      patientCode: { type: String, default: "Not recorded" },
-      age: { type: String, default: "Not recorded" },
-      gender: { type: String, default: "Not recorded" },
-      department: { type: String, default: "Not recorded" },
-      assignedDoctor: { type: String, default: "Not recorded" },
-      admissionDateTime: { type: String, default: "Not recorded" },
-      wardAndBed: { type: String, default: "Not recorded" },
+      patientName: { type: String, default: "Not Available" },
+      patientCode: { type: String, default: "Not Available" },
+      age: { type: String, default: "Not Available" },
+      gender: { type: String, default: "Not Available" },
+      ageAndSex: { type: String, default: "Not Available" },
+      address: { type: String, default: "Not Available" },
+      admissionCode: { type: String, default: "Not Available" },
+      department: { type: String, default: "Not Available" },
+      assignedDoctor: { type: String, default: "Not Available" },
+      admissionDateTime: { type: String, default: "Not Available" },
+      handoverDateTime: { type: String, default: "" },
+      wardAndBed: { type: String, default: "Not Available" },
+    },
+    clinicalInformation: {
+      consultantName: { type: String, default: "Not Available" },
+      finalDiagnosis: { type: String, default: "Not Available" },
+      allergies: { type: String, default: "Not Available" },
+      chiefComplaints: { type: String, default: "Not Available" },
+      generalExaminationAndVitals: { type: String, default: "Not Available" },
+      systemicExamination: { type: String, default: "Not Available" },
+      labInvestigations: { type: String, default: "Not Available" },
+      otherInvestigations: { type: String, default: "Not Available" },
+      treatmentAndHospitalCourse: { type: String, default: "Not Available" },
     },
     situation: {
       currentCondition: { type: String, default: "Not recorded" },
@@ -53,10 +74,11 @@ const sbarSectionSchema = new mongoose.Schema(
       nextShiftTasks: { type: String, default: "Not recorded" },
     },
     handoverDetails: {
+      treatingDoctor: { type: String, default: "Not Available" },
       handedOverBy: { type: String, default: "Not recorded" },
       receivedBy: { type: String, default: "Pending assignment" },
       handoverDateTime: { type: String, default: "" },
-      reviewStatus: { type: String, default: "Reviewed & Saved" },
+      reviewStatus: { type: String, default: "Reviewed & Approved by Clinician" },
     },
   },
   { _id: false }

@@ -12,6 +12,7 @@ const Prescription = require("../models/Prescription");
 const Handover = require("../models/Handover");
 const StaffHandover = require("../models/StaffHandover");
 const Referral = require("../models/Referral");
+const Hospital = require("../models/Hospital");
 const ManualAlert = require("../models/ManualAlert");
 const EmergencyAlert = require("../models/EmergencyAlert");
 const {
@@ -100,7 +101,7 @@ exports.generateHandoverDraft = async (req, res) => {
     }
 
     const patient = await Patient.findById(patientId).select(
-      "patientCode fullName age gender bloodGroup medicalHistory"
+      "patientCode fullName age gender address bloodGroup medicalHistory"
     );
     if (!patient) {
       return res.status(404).json({ message: "Patient not found." });
@@ -115,6 +116,7 @@ exports.generateHandoverDraft = async (req, res) => {
       openAppointments,
       actorDoctor,
       actorStaff,
+      internalHospital,
     ] = await Promise.all([
       Admission.find({ patientId })
         .populate("wardId", "name wardCode wardType")
@@ -154,6 +156,16 @@ exports.generateHandoverDraft = async (req, res) => {
       role === "staff"
         ? Staff.findById(actorId).select("name staffId role").lean()
         : Promise.resolve(null),
+      Hospital.findOne({ isInternal: true, isActive: true })
+        .select("name address location contactNumber contactEmail")
+        .lean()
+        .then(
+          (doc) =>
+            doc ||
+            Hospital.findOne({ isActive: true })
+              .select("name address location contactNumber contactEmail")
+              .lean()
+        ),
     ]);
 
     const activeAdmission =
@@ -212,30 +224,55 @@ exports.generateHandoverDraft = async (req, res) => {
       medicalRecords.find((rec) => rec.departmentName)?.departmentName ||
       "Not recorded";
 
+    const handoverTimestampIst = formatIstDateTime(new Date());
+    const ageLabel =
+      patient.age !== undefined && patient.age !== null
+        ? `${patient.age} Years`
+        : "Not Available";
+    const genderLabel = patient.gender || "Not Available";
+    const ageAndSexLabel =
+      ageLabel !== "Not Available" && genderLabel !== "Not Available"
+        ? `${ageLabel} / ${genderLabel}`
+        : ageLabel !== "Not Available"
+        ? ageLabel
+        : genderLabel;
+    const assignedDoctorLabel = assignedDoctorObj?.name
+      ? `${assignedDoctorObj.name}${
+          assignedDoctorObj.specialization
+            ? ` (${assignedDoctorObj.specialization})`
+            : ""
+        }`
+      : "Not Available";
+
+    const hospitalInfo = {
+      name: internalHospital?.name || "CareSync Hospital",
+      address:
+        cleanText(internalHospital?.address, 200) ||
+        cleanText(internalHospital?.location, 160) ||
+        "",
+      contactNumber: cleanText(internalHospital?.contactNumber, 60) || "",
+      contactEmail: cleanText(internalHospital?.contactEmail, 100) || "",
+    };
+
     const patientInformation = {
-      patientName: patient.fullName || "Not recorded",
-      patientCode: patient.patientCode || patient._id?.toString() || "Not recorded",
-      age:
-        patient.age !== undefined && patient.age !== null
-          ? `${patient.age} years`
-          : "Not recorded",
-      gender: patient.gender || "Not recorded",
-      department: departmentName,
-      assignedDoctor: assignedDoctorObj?.name
-        ? `${assignedDoctorObj.name}${
-            assignedDoctorObj.specialization
-              ? ` (${assignedDoctorObj.specialization})`
-              : ""
-          }`
-        : "Not recorded",
+      patientName: patient.fullName || "Not Available",
+      patientCode: patient.patientCode || patient._id?.toString() || "Not Available",
+      age: ageLabel,
+      gender: genderLabel,
+      ageAndSex: ageAndSexLabel,
+      address: cleanText(patient.address, 220) || "Not Available",
+      admissionCode: activeAdmission?.admissionCode || "Not Available",
+      department: departmentName !== "Not recorded" ? departmentName : "Not Available",
+      assignedDoctor: assignedDoctorLabel,
       admissionDateTime: activeAdmission?.admittedAt
         ? formatIstDateTime(activeAdmission.admittedAt)
-        : "Not recorded",
+        : "Not Available",
+      handoverDateTime: handoverTimestampIst,
       wardAndBed: activeAdmission
-        ? `${activeAdmission.wardId?.name || "Ward unassigned"} · Bed ${
-            activeAdmission.bedNumber || "Not recorded"
+        ? `${activeAdmission.wardId?.name || "Ward Unassigned"} · Bed ${
+            activeAdmission.bedNumber || "Not Available"
           }`
-        : "Not recorded",
+        : "Not Available",
     };
 
     const handedOverByName = actorDoctor?.name
@@ -342,14 +379,24 @@ exports.generateHandoverDraft = async (req, res) => {
 
     const systemInstruction = [
       "You are a senior clinical handover assistant inside the CareSync Hospital Management System.",
-      "Generate a thorough, realistic, professional hospital shift handover report in strict SBAR format using ONLY the provided de-identified CareSync database JSON.",
+      "Generate a thorough, formal, hospital-grade clinical handover summary using ONLY the provided de-identified CareSync database JSON.",
       "CRITICAL SAFETY RULES:",
-      "1. NEVER invent, guess, or extrapolate diagnoses, allergies, past surgeries, vitals, lab/test results, medications, or tasks that are not explicitly present in the provided JSON.",
-      "2. For ANY field or clinical sub-item not present in the JSON (for example allergies or previous surgeries if not mentioned in medicalHistory/records), you MUST write exactly 'Not recorded'.",
-      "3. Synthesize clear clinical prose across Situation, Background, Assessment, and Recommendation using only verified facts from the JSON.",
-      "4. This report is an AI-assisted draft and must be reviewed, edited, and approved by a qualified clinician before saving.",
+      "1. NEVER invent, guess, or extrapolate diagnoses, allergies, past surgeries, vitals, systemic examination findings, lab/imaging results, medications, or tasks that are not explicitly present in the provided JSON.",
+      "2. For ANY clinical section or sub-item not present in the JSON (e.g., systemic examination, allergies, or previous surgeries if absent), you MUST write 'Not recorded'.",
+      "3. Use formal hospital clinical documentation prose (like an inpatient clinical handover / discharge sheet), NOT conversational or chatbot phrasing.",
+      "4. This report is an AI-assisted draft and must be reviewed and approved by a qualified clinician before saving.",
       "Return ONLY valid JSON matching this exact structure:",
       JSON.stringify({
+        clinicalInformation: {
+          finalDiagnosis: "string",
+          allergies: "string",
+          chiefComplaints: "string",
+          generalExaminationAndVitals: "string",
+          systemicExamination: "string",
+          labInvestigations: "string",
+          otherInvestigations: "string",
+          treatmentAndHospitalCourse: "string",
+        },
         situation: {
           currentCondition: "string",
           primaryDiagnosis: "string",
@@ -391,6 +438,7 @@ exports.generateHandoverDraft = async (req, res) => {
     });
 
     const raw = aiResult.data || {};
+    const rawClinical = raw.clinicalInformation || {};
     const rawSituation = raw.situation || {};
     const rawBackground = raw.background || {};
     const rawAssessment = raw.assessment || {};
@@ -485,15 +533,69 @@ exports.generateHandoverDraft = async (req, res) => {
       nextShiftTasks: orNotRecorded(rawRecommendation.nextShiftTasks, 600),
     };
 
+    const labRecordSummaries = medicalRecords
+      .filter((r) => r.recordType === "Lab Report")
+      .map((r) => `${r.title}: ${r.summary}`)
+      .join("; ");
+    const otherRecordSummaries = medicalRecords
+      .filter((r) => ["Imaging", "Other"].includes(r.recordType))
+      .map((r) => `${r.title}: ${r.summary}`)
+      .join("; ");
+
+    const clinicalInformation = {
+      consultantName: assignedDoctorLabel,
+      finalDiagnosis: orNotRecorded(
+        rawClinical.finalDiagnosis ||
+          situation.primaryDiagnosis ||
+          activeAdmission?.diagnosis,
+        450
+      ),
+      allergies: orNotRecorded(
+        rawClinical.allergies || background.knownAllergies,
+        350
+      ),
+      chiefComplaints: orNotRecorded(
+        rawClinical.chiefComplaints ||
+          activeAdmission?.admissionReason ||
+          openAppointments[0]?.reason,
+        500
+      ),
+      generalExaminationAndVitals:
+        formattedLatestVitals !== "Not recorded"
+          ? orNotRecorded(
+              rawClinical.generalExaminationAndVitals || formattedLatestVitals,
+              500
+            )
+          : orNotRecorded(rawClinical.generalExaminationAndVitals, 500),
+      systemicExamination: orNotRecorded(rawClinical.systemicExamination, 500),
+      labInvestigations: orNotRecorded(
+        rawClinical.labInvestigations || labRecordSummaries,
+        700
+      ),
+      otherInvestigations: orNotRecorded(
+        rawClinical.otherInvestigations || otherRecordSummaries,
+        700
+      ),
+      treatmentAndHospitalCourse: orNotRecorded(
+        rawClinical.treatmentAndHospitalCourse ||
+          recommendation.treatmentAndMedications ||
+          activeMedText,
+        900
+      ),
+    };
+
     const handoverDetails = {
+      treatingDoctor: assignedDoctorLabel,
       handedOverBy: handedOverByName,
       receivedBy: "Pending assignment",
-      handoverDateTime: formatIstDateTime(new Date()),
+      handoverDateTime: handoverTimestampIst,
       reviewStatus: "AI Draft – Pending Clinician Review & Approval",
     };
 
     const sbar = {
+      hospitalInfo,
       patientInformation,
+      clinicalInformation,
       situation,
       background,
       assessment,

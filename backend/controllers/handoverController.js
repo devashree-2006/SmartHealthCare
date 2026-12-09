@@ -111,7 +111,9 @@ const cleanStr = (val, fallback = "", maxLen = 800) =>
 function sanitizeSbarReport(rawSbar, recipients = [], fallbackDate = new Date()) {
   if (!rawSbar || typeof rawSbar !== "object") return null;
 
+  const hi = rawSbar.hospitalInfo || {};
   const pi = rawSbar.patientInformation || {};
+  const ci = rawSbar.clinicalInformation || {};
   const sit = rawSbar.situation || {};
   const bg = rawSbar.background || {};
   const ass = rawSbar.assessment || {};
@@ -124,15 +126,48 @@ function sanitizeSbarReport(rawSbar, recipients = [], fallbackDate = new Date())
       : "Pending assignment";
 
   return {
+    hospitalInfo: {
+      name: cleanStr(hi.name, "CareSync Hospital", 150),
+      address: cleanStr(hi.address, "", 250),
+      contactNumber: cleanStr(hi.contactNumber, "", 60),
+      contactEmail: cleanStr(hi.contactEmail, "", 120),
+    },
     patientInformation: {
-      patientName: cleanStr(pi.patientName, "Not recorded", 150),
-      patientCode: cleanStr(pi.patientCode, "Not recorded", 80),
-      age: cleanStr(pi.age, "Not recorded", 40),
-      gender: cleanStr(pi.gender, "Not recorded", 40),
-      department: cleanStr(pi.department, "Not recorded", 120),
-      assignedDoctor: cleanStr(pi.assignedDoctor, "Not recorded", 150),
-      admissionDateTime: cleanStr(pi.admissionDateTime, "Not recorded", 100),
-      wardAndBed: cleanStr(pi.wardAndBed, "Not recorded", 150),
+      patientName: cleanStr(pi.patientName, "Not Available", 150),
+      patientCode: cleanStr(pi.patientCode, "Not Available", 80),
+      age: cleanStr(pi.age, "Not Available", 40),
+      gender: cleanStr(pi.gender, "Not Available", 40),
+      ageAndSex: cleanStr(
+        pi.ageAndSex,
+        pi.age && pi.gender ? `${pi.age} / ${pi.gender}` : "Not Available",
+        80
+      ),
+      address: cleanStr(pi.address, "Not Available", 250),
+      admissionCode: cleanStr(pi.admissionCode, "Not Available", 80),
+      department: cleanStr(pi.department, "Not Available", 120),
+      assignedDoctor: cleanStr(pi.assignedDoctor, "Not Available", 150),
+      admissionDateTime: cleanStr(pi.admissionDateTime, "Not Available", 100),
+      handoverDateTime: cleanStr(pi.handoverDateTime, "", 100),
+      wardAndBed: cleanStr(pi.wardAndBed, "Not Available", 150),
+    },
+    clinicalInformation: {
+      consultantName: cleanStr(ci.consultantName, "Not Available", 150),
+      finalDiagnosis: cleanStr(ci.finalDiagnosis, "Not Available", 500),
+      allergies: cleanStr(ci.allergies, "Not Available", 400),
+      chiefComplaints: cleanStr(ci.chiefComplaints, "Not Available", 600),
+      generalExaminationAndVitals: cleanStr(
+        ci.generalExaminationAndVitals,
+        "Not Available",
+        600
+      ),
+      systemicExamination: cleanStr(ci.systemicExamination, "Not Available", 600),
+      labInvestigations: cleanStr(ci.labInvestigations, "Not Available", 800),
+      otherInvestigations: cleanStr(ci.otherInvestigations, "Not Available", 800),
+      treatmentAndHospitalCourse: cleanStr(
+        ci.treatmentAndHospitalCourse,
+        "Not Available",
+        1000
+      ),
     },
     situation: {
       currentCondition: cleanStr(sit.currentCondition, "Not recorded", 600),
@@ -162,6 +197,11 @@ function sanitizeSbarReport(rawSbar, recipients = [], fallbackDate = new Date())
       nextShiftTasks: cleanStr(rec.nextShiftTasks, "Not recorded", 700),
     },
     handoverDetails: {
+      treatingDoctor: cleanStr(
+        hd.treatingDoctor,
+        cleanStr(pi.assignedDoctor, "Not Available", 150),
+        150
+      ),
       handedOverBy: cleanStr(hd.handedOverBy, "Not recorded", 150),
       receivedBy: cleanStr(hd.receivedBy, receivedByDefault, 200),
       handoverDateTime: cleanStr(

@@ -1,11 +1,15 @@
 import { useMemo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import PageHeader from "../../components/PageHeader";
 import AlertBox from "../../components/AlertBox";
 import Modal from "../../components/Modal";
 import ConfirmModal from "../../components/ConfirmModal";
+import HandoverDocument from "../../components/HandoverDocument";
 import {
   ClipboardIcon,
+  FileTextIcon,
   PlusIcon,
+  PrinterIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
@@ -33,31 +37,48 @@ function formatDoctorLabel(doc) {
 const SBAR_SECTIONS = [
   {
     key: "patientInformation",
-    title: "A. Patient Information",
+    title: "Patient Information",
     fields: [
       { key: "patientName", label: "Patient Name" },
-      { key: "patientCode", label: "Patient ID" },
-      { key: "age", label: "Age" },
-      { key: "gender", label: "Gender" },
+      { key: "patientCode", label: "UHID / Patient ID" },
+      { key: "ageAndSex", label: "Age / Sex" },
+      { key: "address", label: "Address" },
+      { key: "admissionCode", label: "IP No / Admission ID" },
+      { key: "admissionDateTime", label: "Admission Date" },
+      { key: "handoverDateTime", label: "Handover Date & Time" },
+      { key: "assignedDoctor", label: "Treating Consultant" },
       { key: "department", label: "Department" },
-      { key: "assignedDoctor", label: "Assigned Doctor" },
-      { key: "admissionDateTime", label: "Admission Date & Time" },
-      { key: "wardAndBed", label: "Ward & Bed Number" },
+      { key: "wardAndBed", label: "Ward / Bed" },
+    ],
+  },
+  {
+    key: "clinicalInformation",
+    title: "Clinical Information",
+    fields: [
+      { key: "consultantName", label: "Consultant Name" },
+      { key: "finalDiagnosis", label: "Final Diagnosis", multiline: true },
+      { key: "allergies", label: "Allergies" },
+      { key: "chiefComplaints", label: "Chief Complaints", multiline: true },
+      { key: "generalExaminationAndVitals", label: "General Examination / Vital Signs", multiline: true },
+      { key: "systemicExamination", label: "Systemic Examination", multiline: true },
+      { key: "labInvestigations", label: "Lab Investigations", multiline: true },
+      { key: "otherInvestigations", label: "Other Investigations", multiline: true },
+      { key: "treatmentAndHospitalCourse", label: "Treatment and Hospital Course", multiline: true },
     ],
   },
   {
     key: "situation",
-    title: "B. Situation",
+    title: "SBAR · Situation",
     fields: [
       { key: "currentCondition", label: "Current Patient Condition", multiline: true },
       { key: "primaryDiagnosis", label: "Primary Diagnosis" },
-      { key: "reasonForAdmission", label: "Reason for Admission", multiline: true },
+      { key: "reasonForAdmission", label: "Reason for Handover / Admission", multiline: true },
       { key: "clinicalStatus", label: "Current Clinical Status" },
     ],
   },
   {
     key: "background",
-    title: "C. Background",
+    title: "SBAR · Background",
     fields: [
       { key: "medicalHistory", label: "Relevant Medical History", multiline: true },
       { key: "knownAllergies", label: "Known Allergies" },
@@ -68,7 +89,7 @@ const SBAR_SECTIONS = [
   },
   {
     key: "assessment",
-    title: "D. Assessment",
+    title: "SBAR · Assessment",
     fields: [
       { key: "latestVitals", label: "Latest Available Vital Signs", multiline: true },
       { key: "clinicalObservations", label: "Recent Clinical Observations", multiline: true },
@@ -79,7 +100,7 @@ const SBAR_SECTIONS = [
   },
   {
     key: "recommendation",
-    title: "E. Recommendation / Action Plan",
+    title: "SBAR · Recommendation & Pending Tasks",
     fields: [
       { key: "treatmentAndMedications", label: "Treatment & Medication to Continue", multiline: true },
       { key: "pendingTestsAndProcedures", label: "Pending Tests & Procedures", multiline: true },
@@ -90,11 +111,12 @@ const SBAR_SECTIONS = [
   },
   {
     key: "handoverDetails",
-    title: "F. Handover Details",
+    title: "Doctor / Handover Details",
     fields: [
-      { key: "handedOverBy", label: "Handed Over By" },
+      { key: "treatingDoctor", label: "Treating Doctor" },
+      { key: "handedOverBy", label: "Handover Prepared By" },
       { key: "receivedBy", label: "Received By" },
-      { key: "handoverDateTime", label: "Handover Date & Time" },
+      { key: "handoverDateTime", label: "Date & Time" },
       { key: "reviewStatus", label: "Review & Acknowledgement Status" },
     ],
   },
@@ -120,6 +142,7 @@ function HandoverSummaries({ doctorId }) {
   const [aiError, setAiError] = useState("");
   const [aiDraftMeta, setAiDraftMeta] = useState(null);
   const [sbarDraft, setSbarDraft] = useState(null);
+  const [draftViewMode, setDraftViewMode] = useState("document");
   const [createShareDoctorIds, setCreateShareDoctorIds] = useState([]);
   const [createShareNote, setCreateShareNote] = useState("");
 
@@ -239,6 +262,7 @@ function HandoverSummaries({ doctorId }) {
     setSelectedPatientId("");
     setAiDraftMeta(null);
     setSbarDraft(null);
+    setDraftViewMode("document");
     setAiError("");
     setCreateShareDoctorIds([]);
     setCreateShareNote("");
@@ -381,6 +405,7 @@ function HandoverSummaries({ doctorId }) {
             reviewStatus: "Reviewed & Approved by Clinician",
           },
         });
+        setDraftViewMode("document");
       }
 
       setForm((prev) => ({
@@ -481,6 +506,31 @@ function HandoverSummaries({ doctorId }) {
   function formatDate(date) {
     if (!date) return "Date unavailable";
     return new Date(date).toLocaleString();
+  }
+
+  const printableDocProps = useMemo(() => {
+    if (selectedSummary) {
+      return { summary: selectedSummary };
+    }
+    if (showForm && sbarDraft) {
+      return { sbarReport: sbarDraft, aiGenerated: Boolean(aiDraftMeta) };
+    }
+    return null;
+  }, [selectedSummary, showForm, sbarDraft, aiDraftMeta]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    document.body.classList.toggle(
+      "cs-has-handover-print",
+      Boolean(printableDocProps)
+    );
+    return () => {
+      document.body.classList.remove("cs-has-handover-print");
+    };
+  }, [printableDocProps]);
+
+  function handlePrintDocument() {
+    window.print();
   }
 
   if (!validDoctorId) {
@@ -584,41 +634,72 @@ function HandoverSummaries({ doctorId }) {
 
           {aiDraftMeta && (
             <div
+              className="cs-no-print"
               style={{
-                padding: "14px 16px",
-                marginBottom: 16,
-                borderRadius: "var(--cs-radius-md)",
-                background: "var(--cs-primary-subtle)",
-                border: "1px solid var(--cs-primary-border)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 14px",
+                marginBottom: 14,
+                borderRadius: "var(--cs-radius-sm)",
+                background: "var(--cs-surface-subtle, #f8fafc)",
+                border: "1px solid var(--cs-border)",
               }}
             >
-              <div className="cs-list-card__top" style={{ marginBottom: 8 }}>
-                <div className="cs-form-actions" style={{ gap: 8 }}>
-                  <span className="cs-badge cs-badge--info">
-                    AI-Generated SBAR Draft · Review & Edit Before Saving
-                  </span>
-                  <span className="cs-badge cs-badge--neutral">
-                    {aiDraftMeta.model}
-                  </span>
-                  {!aiDraftMeta.hasClinicalData && (
-                    <span className="cs-badge cs-badge--warning">
-                      Sparse Clinical Records
-                    </span>
-                  )}
-                </div>
-                <small className="cs-muted">
-                  Records: {aiDraftMeta.patientContext?.recordsCount ?? 0} · Active Rx:{" "}
-                  {aiDraftMeta.patientContext?.activePrescriptionsCount ?? 0}
-                </small>
-              </div>
-              <p style={{ fontSize: 12, color: "var(--cs-text-secondary)", marginBottom: 0 }}>
+              <div style={{ fontSize: 12.5, color: "var(--cs-text-secondary)" }}>
+                <strong>AI Draft Ready ({aiDraftMeta.model})</strong> ·{" "}
                 {aiDraftMeta.disclaimer}
-              </p>
+              </div>
+
+              <div className="cs-form-actions" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className={`cs-btn cs-btn--sm ${
+                    draftViewMode === "document"
+                      ? "cs-btn--primary"
+                      : "cs-btn--secondary"
+                  }`}
+                  onClick={() => setDraftViewMode("document")}
+                >
+                  <FileTextIcon size={14} />
+                  <span>Document Preview</span>
+                </button>
+                <button
+                  type="button"
+                  className={`cs-btn cs-btn--sm ${
+                    draftViewMode === "edit"
+                      ? "cs-btn--primary"
+                      : "cs-btn--secondary"
+                  }`}
+                  onClick={() => setDraftViewMode("edit")}
+                >
+                  <span>Edit Fields</span>
+                </button>
+                <button
+                  type="button"
+                  className="cs-btn cs-btn--secondary cs-btn--sm"
+                  onClick={handlePrintDocument}
+                >
+                  <PrinterIcon size={14} />
+                  <span>Print / Download PDF</span>
+                </button>
+              </div>
             </div>
           )}
 
           <form className="cs-form" onSubmit={saveSummary}>
-            {sbarDraft && (
+            {sbarDraft && draftViewMode === "document" && (
+              <div className="cs-a4-preview-frame" style={{ marginBottom: 16 }}>
+                <HandoverDocument
+                  sbarReport={sbarDraft}
+                  aiGenerated={Boolean(aiDraftMeta)}
+                />
+              </div>
+            )}
+
+            {sbarDraft && draftViewMode === "edit" && (
               <div
                 style={{
                   display: "grid",
@@ -1020,113 +1101,79 @@ function HandoverSummaries({ doctorId }) {
       <Modal
         open={Boolean(selectedSummary)}
         onClose={() => setSelectedSummary(null)}
-        eyebrow="HANDOVER DETAILS"
-        title={selectedSummary?.patientName}
+        eyebrow="CLINICAL HANDOVER DOCUMENT"
+        title={`Patient Handover Summary · ${selectedSummary?.patientName || ""}`}
         titleId="handover-detail-title"
+        size="xl"
       >
         {selectedSummary && (
           <>
-            {selectedSummary.aiGenerated && (
-              <AlertBox
-                tone="info"
-                title="AI-Assisted Clinical Handover"
-                message="AI-generated content reviewed and approved by a qualified healthcare professional."
-              />
-            )}
-
-            <div className="cs-detail-list">
-              <div className="cs-detail-row">
-                <span>Authoring doctor</span>
-                <strong>
-                  {getRefId(selectedSummary.doctorId) === doctorId
-                    ? "You (Author)"
-                    : formatDoctorLabel(selectedSummary.doctorId)}
-                </strong>
-              </div>
-              {!selectedSummary.sbarReport && (
-                <>
-                  <div className="cs-detail-row">
-                    <span>Current condition</span>
-                    <strong>{selectedSummary.condition || "Not recorded"}</strong>
-                  </div>
-                  <div className="cs-detail-row">
-                    <span>Treatment provided</span>
-                    <strong>{selectedSummary.treatment || "Not recorded"}</strong>
-                  </div>
-                  <div className="cs-detail-row">
-                    <span>Follow-up instructions</span>
-                    <strong>{selectedSummary.followUp || "Not recorded"}</strong>
-                  </div>
-                  <div className="cs-detail-row">
-                    <span>Additional notes</span>
-                    <strong>{selectedSummary.notes || "Not recorded"}</strong>
-                  </div>
-                </>
-              )}
-              {(selectedSummary.sharedWith || []).length > 0 && (
-                <div className="cs-detail-row">
-                  <span>Shared with</span>
+            <div
+              className="cs-no-print"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingBottom: 8,
+              }}
+            >
+              <div style={{ fontSize: 12.5, color: "var(--cs-text-muted)" }}>
+                <span>
+                  Author:{" "}
                   <strong>
+                    {getRefId(selectedSummary.doctorId) === doctorId
+                      ? "You"
+                      : formatDoctorLabel(selectedSummary.doctorId)}
+                  </strong>
+                </span>
+                {(selectedSummary.sharedWith || []).length > 0 && (
+                  <span>
+                    {" "}
+                    · Shared with{" "}
                     {selectedSummary.sharedWith
                       .map((entry) => formatDoctorLabel(entry.doctorId))
                       .join(", ")}
-                  </strong>
-                </div>
-              )}
-              {(selectedSummary.sharedWith || []).find((entry) => entry?.note)?.note && (
-                <div className="cs-detail-row">
-                  <span>Handoff note</span>
-                  <strong>
-                    {selectedSummary.sharedWith.find((entry) => entry?.note)?.note}
-                  </strong>
-                </div>
-              )}
-            </div>
-
-            {selectedSummary.sbarReport && (
-              <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
-                {SBAR_SECTIONS.map((section) => (
-                  <div
-                    key={section.key}
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: "var(--cs-radius-md)",
-                      border: "1px solid var(--cs-border)",
-                      background: "var(--cs-surface-subtle, #f8fafc)",
-                    }}
-                  >
-                    <h4 style={{ margin: "0 0 8px 0", fontSize: 14 }}>{section.title}</h4>
-                    <div className="cs-detail-list" style={{ margin: 0 }}>
-                      {section.fields.map((field) => (
-                        <div className="cs-detail-row" key={field.key}>
-                          <span>{field.label}</span>
-                          <strong>
-                            {selectedSummary.sbarReport?.[section.key]?.[field.key] ||
-                              "Not recorded"}
-                          </strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  </span>
+                )}
               </div>
-            )}
 
-            <p className="cs-demo-note" style={{ textAlign: "left" }}>
-              Created: {formatDate(selectedSummary.createdAt)}
-            </p>
-
-            <div className="cs-modal__actions">
-              {getRefId(selectedSummary.doctorId) === doctorId && (
+              <div className="cs-form-actions" style={{ gap: 8 }}>
                 <button
                   type="button"
-                  className="cs-btn cs-btn--soft"
-                  onClick={() => openShareModal(selectedSummary)}
+                  className="cs-btn cs-btn--secondary cs-btn--sm"
+                  onClick={handlePrintDocument}
                 >
-                  <UsersIcon size={15} />
-                  <span>Share with Doctors</span>
+                  <PrinterIcon size={14} />
+                  <span>Print / Download PDF</span>
                 </button>
-              )}
+                {getRefId(selectedSummary.doctorId) === doctorId && (
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--soft cs-btn--sm"
+                    onClick={() => openShareModal(selectedSummary)}
+                  >
+                    <UsersIcon size={14} />
+                    <span>Share with Doctors</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="cs-a4-preview-frame">
+              <HandoverDocument summary={selectedSummary} />
+            </div>
+
+            <div className="cs-modal__actions cs-no-print">
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary"
+                onClick={handlePrintDocument}
+              >
+                <PrinterIcon size={15} />
+                <span>Print / Download PDF</span>
+              </button>
               <button
                 type="button"
                 className="cs-btn cs-btn--primary"
@@ -1282,6 +1329,15 @@ function HandoverSummaries({ doctorId }) {
         confirmLabel="Delete Summary"
         loading={Boolean(deletingId)}
       />
+
+      {printableDocProps &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="cs-print-portal" aria-hidden="true">
+            <HandoverDocument {...printableDocProps} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

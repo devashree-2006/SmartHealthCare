@@ -1770,6 +1770,10 @@ a {
   max-width: 720px;
 }
 
+.cs-modal--xl {
+  max-width: 920px;
+}
+
 .cs-modal__header {
   display: flex;
   align-items: flex-start;
@@ -2636,5 +2640,345 @@ a {
   .cs-printable-modal .cs-modal__close,
   .cs-printable-modal .cs-modal__actions {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Formal A4 Hospital Handover Document & Print Engine
+   ========================================================================== */
+.cs-a4-preview-frame {
+  padding: 20px;
+  background: #e5e7eb;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--cs-radius-sm);
+  overflow-x: auto;
+}
+
+.cs-a4-sheet {
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 16mm 15mm;
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #94a3b8;
+  font-family: Georgia, "Times New Roman", Times, serif;
+  font-size: 13px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.cs-doc-header {
+  margin-bottom: 14px;
+}
+
+.cs-doc-header__brand {
+  display: grid;
+  grid-template-columns: 56px 1fr 68px;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid #1f2937;
+}
+
+.cs-doc-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cs-doc-header__title-block {
+  text-align: center;
+}
+
+.cs-doc-header__title-block h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0f172a;
+}
+
+.cs-doc-header__subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.cs-doc-header__meta {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #374151;
+}
+
+.cs-doc-seal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 62px;
+  border: 1.5px solid #1f2937;
+  border-radius: 50%;
+  text-align: center;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 8px;
+  line-height: 1.2;
+  color: #1f2937;
+}
+
+.cs-doc-seal strong {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.cs-doc-maintitle {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+.cs-doc-patient-box {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid #334155;
+  border-radius: 4px;
+  background: #ffffff;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.cs-doc-patient-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cs-doc-info-row {
+  display: grid;
+  grid-template-columns: 128px 10px 1fr;
+  align-items: start;
+  gap: 4px;
+}
+
+.cs-doc-info-label {
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.cs-doc-info-colon {
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.cs-doc-info-value {
+  color: #111827;
+  word-break: break-word;
+}
+
+.cs-doc-info-value--strong {
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.cs-doc-section {
+  margin-top: 12px;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.cs-doc-section--ruled {
+  padding-top: 10px;
+  border-top: 1px solid #64748b;
+}
+
+.cs-doc-section-header {
+  margin-bottom: 8px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.cs-doc-section-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #0f172a;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.cs-doc-section-note {
+  margin: 0;
+  font-size: 11px;
+  font-style: italic;
+  color: #475569;
+}
+
+.cs-doc-block {
+  margin-bottom: 9px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.cs-doc-heading {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.cs-doc-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #1f2937;
+  white-space: pre-line;
+}
+
+.cs-doc-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #1f2937;
+}
+
+.cs-doc-list li {
+  margin-bottom: 4px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.cs-doc-signatures {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.cs-doc-sign-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  font-size: 12px;
+  color: #1f2937;
+  margin-bottom: 22px;
+}
+
+.cs-doc-signature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  margin-top: 24px;
+  margin-bottom: 14px;
+}
+
+.cs-doc-signature-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11.5px;
+  color: #374151;
+}
+
+.cs-doc-signature-line {
+  width: 100%;
+  border-bottom: 1px solid #334155;
+  height: 24px;
+  margin-bottom: 6px;
+}
+
+.cs-doc-footer {
+  padding-top: 8px;
+  border-top: 1px solid #94a3b8;
+  font-size: 10.5px;
+  color: #475569;
+  text-align: center;
+}
+
+.cs-print-portal {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .cs-a4-preview-frame {
+    padding: 8px;
+  }
+
+  .cs-a4-sheet {
+    padding: 16px 14px;
+  }
+
+  .cs-doc-header__brand {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+
+  .cs-doc-logo,
+  .cs-doc-seal {
+    margin: 0 auto;
+  }
+
+  .cs-doc-patient-box,
+  .cs-doc-sign-meta,
+  .cs-doc-signature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cs-doc-info-row {
+    grid-template-columns: 112px 10px 1fr;
+  }
+}
+
+@page {
+  size: A4 portrait;
+  margin: 14mm 14mm 18mm 14mm;
+
+  @bottom-right {
+    content: "Page No " counter(page) " of " counter(pages);
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 9pt;
+    color: #374151;
+  }
+}
+
+@media print {
+  .cs-no-print {
+    display: none !important;
+  }
+
+  body.cs-has-handover-print #root {
+    display: none !important;
+  }
+
+  body.cs-has-handover-print .cs-print-portal,
+  body.cs-has-handover-print .cs-print-portal * {
+    visibility: visible !important;
+  }
+
+  body.cs-has-handover-print .cs-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  body.cs-has-handover-print .cs-print-portal .cs-a4-sheet {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
   }
 }
